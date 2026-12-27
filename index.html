@@ -47,7 +47,12 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #tray{display:flex;gap:5px;flex-wrap:wrap}
 #tray button{min-height:40px;padding:3px 9px;font-size:13px}
 #tray button small{font-weight:500;opacity:.75;margin-left:3px}
-#prev{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px}
+#pv{height:60px;display:flex;flex-direction:column;gap:2px}
+#pv:has(#prev.grid) #pvl{display:none}
+#prev{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;flex:1;min-height:0;align-items:flex-start}
+#prev.step button.num{flex:1}
+#prev.grid{flex-wrap:wrap;overflow-x:hidden;overflow-y:auto;align-content:flex-start}
+#prev.grid button{min-height:28px;min-width:38px}
 #prev button{min-height:36px;min-width:40px;padding:2px 5px;font-size:13px;line-height:1.1;flex:none}
 #prev button small{display:block;font-size:10px;font-weight:500;opacity:.8}
 #prev button.none{opacity:.45}
@@ -119,7 +124,7 @@ li{margin:3px 0}
 <div id="panel">
 <div class="row"><span id="who"></span></div>
 <div id="tray" role="group" aria-label="ダイス"></div>
-<div id="pv"><div class="lbl" id="pvl">振る前に確認: 出目ごとの行き先(数字をタップ)</div><div id="prev"></div></div>
+<div id="pv"><div class="lbl" id="pvl">気になるマスをタップすると、効果と必要な出目がわかります</div><div id="prev"></div></div>
 <div id="act"></div>
 <div id="ex"></div>
 <div id="info"></div>
@@ -516,7 +521,7 @@ let CFG={players:[{name:'あなた',cpu:false},{name:'CPU 2',cpu:true,type:'rand
 try{const s=JSON.parse(localStorage.getItem('aij3main')||'null');if(s&&s.players&&s.players.length>=2&&s.players.length<=4)CFG=Object.assign(CFG,s)}catch(e){}
 function saveCfg(){try{localStorage.setItem('aij3main',JSON.stringify(CFG))}catch(e){}}
 let U={},showNum=false,ANIM={};
-function resetU(){U={phase:'idle',mode:'body',sel:-1,prev:null,plan:-1,cands:[],alt:[],ign:false,canBypass:false,roll:null,die:null,two:[],par:false,place:[],pending:null,fx:{},fwDone:false,avail:[],mover:null,data:null}}
+function resetU(){U={phase:'idle',mode:'body',sel:-1,prev:null,plan:-1,cands:[],alt:[],ign:false,canBypass:false,roll:null,die:null,two:[],par:false,place:[],pending:null,fx:{},fwDone:false,avail:[],mover:null,data:null,exp:false,grid:false}}
 resetU();
 const spd=()=>CFG.fast?.45:1;
 const sleep=ms=>{const g=G&&G.id;return new Promise(r=>setTimeout(()=>{if(G&&G.id===g)r()},ms))};
@@ -530,7 +535,7 @@ const TYPE_LABEL=k=>k==='rand'?'おまかせ(ランダム)':TYPES[k];
 const IO={
  async turnStart(p,inc){resetU();setInfo('','');U.mover={p,minion:false};render();toast(`${p.name}の番です${inc?`(広告収益 資金+${inc})`:''}`,1500);if(isAuto(p))await sleep(450*spd())},
  async say(msg,ms){toast(msg,ms||1700);render();await sleep(Math.min(ms||1400,1600)*(isAuto(cur())?.8:.5)*spd())},
- async rolled(p,minion,keys,v,txt){U.phase='rolling';U.mover={p,minion};U.plan=-1;U.prev=null;render();
+ async rolled(p,minion,keys,v,txt){U.phase='rolling';U.mover={p,minion};U.plan=-1;U.prev=null;U.exp=false;U.grid=false;render();
   const lab=keys.map(k=>DICE[k].n).join('+');
   for(let k=0;k<7;k++){showRes(keys.map(rollDie).reduce((a,b)=>a+b,0),lab,'ふっています…');await sleep(60)}
   U.roll={v,txt,lab};showRes(v,txt===''+v?lab:txt,'');await sleep(500*spd())},
@@ -554,9 +559,9 @@ function dieOk(p,d){if(U.mode==='minion')return U.avail.some(x=>x.id===d.id)&&p.
  if(U.fx.small){const mn=Math.min(...p.dice.map(x=>DICE[x.k].f));return DICE[d.k].f===mn}return true}
 function openAsk(kind,p,data){
  U.data=data;
- if(kind==='turn'){U.phase='choose';U.mode='body';U.mover={p,minion:false};U.fx=data.fx||{};U.fwDone=data.fwDone;U.par=false;U.two=[];U.prev=null;defaultDie(p);render();return}
- if(kind==='minion'){U.phase='choose';U.mode='minion';U.mover={p,minion:true};U.avail=data.avail;U.par=false;U.prev=null;U.plan=-1;U.die=null;defaultDie(p);if(!dieOk(p,dieById(p,U.die)||{k:'d4',id:-1}))U.die=null;render();return}
- if(kind==='dest'||kind==='mdest'){U.phase='rolled';U.mover={p,minion:kind==='mdest'};U.plan=-1;U.prev=null;U.cands=data.cands;U.alt=data.alt;U.ign=data.ign;U.canBypass=data.canBypass;U.sel=-1;render();return}
+ if(kind==='turn'){U.phase='choose';U.mode='body';U.mover={p,minion:false};U.fx=data.fx||{};U.fwDone=data.fwDone;U.par=false;U.two=[];U.prev=null;U.exp=false;U.grid=false;defaultDie(p);render();return}
+ if(kind==='minion'){U.phase='choose';U.mode='minion';U.mover={p,minion:true};U.avail=data.avail;U.par=false;U.prev=null;U.plan=-1;U.exp=false;U.grid=false;U.die=null;defaultDie(p);if(!dieOk(p,dieById(p,U.die)||{k:'d4',id:-1}))U.die=null;render();return}
+ if(kind==='dest'||kind==='mdest'){U.phase='rolled';U.mover={p,minion:kind==='mdest'};U.plan=-1;U.prev=null;U.exp=false;U.grid=false;U.cands=data.cands;U.alt=data.alt;U.ign=data.ign;U.canBypass=data.canBypass;U.sel=-1;render();return}
  if(kind==='discard'){sheet('ダイスを1個捨てる',`<p>${esc(p.name)}のダイスは4個までです。捨てるダイスを選んでください。</p>`,p.dice.map(d=>({l:`${DICE[d.k].n}(${DICE[d.k].lo}〜${DICE[d.k].hi})を捨てる`,v:d.id})),0,true).then(answer);return}
  if(kind==='redund'){sheet('冗長化をどうする?',`<p>冗長化(バックアップ)を手に入れました。<b>設置</b>するとサーバー全体を鯖落ちから1回守ります。${esc(p.name)}がサ終しても残ります。<b>破棄</b>すると誰も使えなくなります。</p><p class="lbl">いま鯖落ちを起こせるのは: ${crashNames()}</p>`,[{l:'設置する',v:'install',p:1},{l:'破棄する',v:'destroy'}]).then(answer);return}
  if(kind==='fireDie'){sheet(data.bonus?'大炎上: 振るダイスを選ぶ':'鯖落ちの判定: 振るダイスを選ぶ',`<p>最大の目が出れば${data.bonus?'復活(ボーナスは面数×3)':'生き残り'}。それ以外は強制サ終です。</p>`,p.dice.map(d=>{const D=DICE[d.k];return{l:`${D.n}: ${D.hi}が出れば成功(${Math.round(100/(D.hi-D.lo+1))}%)${data.bonus?`・ボーナス+${D.f*3}`:''}`,v:d.id}}),0,true).then(answer);return}
@@ -702,6 +707,27 @@ function evInfo(i,e,p){let s=`<b>${CATN[e.c]}: ${e.n}</b>。${e.t}。`;
  s+=`${esc(p.name)}は未発動。`;
  if(e.cond)s+=e.cond(p)?' いまは条件を<b>満たしている</b>ので、条件どおりの効果が出る。':' いまは条件を<b>満たしていない</b>ので、「足りなければ」の効果が出る。';
  return s}
+// ----- 目的地から調べる(No.03) -----
+// 「今回振って、そのマスを移動先に選べる確率」。moveStep と同じ ring で数える。0・熟考・その場は数えない
+const pct=x=>(Math.round(x*1000)/10).toFixed(1)+'%';
+function hitP(keys,pos,i,p,minion,ign){const pb=probs(keys);let s=0;for(const r in pb){const v=eff(+r);if(v>0&&ring(pos,v,p,minion,ign).includes(i))s+=pb[r]}return s}
+function stopWhy(i,p,minion){if(ROOF.has(i))return'屋上は挑戦に成功した時だけ行ける';if(isFw(i))return'ファイアウォールでふさがれている';
+ if(minion&&(i===FIRE||i===CRASH))return'子分は止まれない';if(i===CRASH&&!crashEligible(p))return'いまは鯖落ちを起こせない';return''}
+function dieNo(p,d){if(U.mode==='minion')return U.avail.some(x=>x.id===d.id)?'資金不足':'使用済み';if(U.fx.small)return'使えない(ハルシネーション)';return'使えない'}
+const needTxt=d=>U.mode==='body'&&U.fx.slow?`出目${d+2}(回線混雑で−2)で候補に入る`:`ぴったり${d}で候補に入る`;
+function kindsOf(p){const o=[];for(const k of DORD){const ds=p.dice.filter(d=>d.k===k);if(ds.length)o.push({k,d:ds.find(d=>dieOk(p,d))||ds[0]})}return o}
+function probLine(i,pos,p,minion,ign,bp){
+ if(U.par){if(U.two.length<2)return'並列処理: ダイスを2個選んでください';const ks=U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k);
+  if(bp&&p.money<BYPASS)return`${ks.map(k=>DICE[k].n).join('+')}の合計: 資金が足りず突破できない`;const v=hitP(ks,pos,i,p,minion,ign);return`${ks.map(k=>DICE[k].n).join('+')}の合計: ${v>0?pct(v):'届かない'}`}
+ return kindsOf(p).map(({k,d})=>{let t;if(!dieOk(p,d))t=dieNo(p,d);else if(bp&&(minion?p.money-DICE[k].f:p.money)<BYPASS)t='資金不足で突破できない';else{const v=hitP([k],pos,i,p,minion,ign);t=v>0?pct(v):'届かない'}return`${DICE[k].n} ${t}`}).join('　')}
+function reachInfo(i){const m=mv(),p=m.p,minion=m.minion,pos=mvPos(),o=[];
+ const ign=p.prio,d=bfs(pos,ign).d[i];
+ if(d===0)return'いまいる場所(移動先には入らない)。';
+ const why=stopWhy(i,p,minion);if(why)return`このマスには止まれない(${why})。`;
+ if(d<0)o.push('今は届かない(妨害で道がふさがれている)。');
+ else{o.push(`<b>${d}マス先・${needTxt(d)}</b>${p.prio&&G.fw.length?'(優先アクセスで妨害を無料で通れる)':''}`);o.push(probLine(i,pos,p,minion,ign,false))}
+ if(!ign&&G.fw.length){const dI=bfs(pos,true).d[i];if(dI>0&&dI!==d)o.push(`<b>資金${BYPASS}で突破した場合: ${dI}マス先・${needTxt(dI)}</b>`,probLine(i,pos,p,minion,true,true))}
+ return o.join('<br>')}
 function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
  const ch=G.chests[i];
  if(ROOF.has(i))o.push('<b>AGIタワーの屋上(AGIへの道)</b>。挑戦マスでダイス2個の合計13以上を出すと着ける。移動では入れない。');
@@ -719,6 +745,7 @@ function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
  const fw=G.fw.find(f=>f.sq===i);if(fw)o.push(`<b>ファイアウォール</b>(${esc(G.players[fw.owner].name)}が設置)。${esc(G.players[fw.owner].name)}の次の番まで止まることも通ることもできない(資金${BYPASS}か優先アクセスで通り抜けられる)。`);
  if(!o.length)o.push(`<b>空きマス</b>(${where(i)})。`);
  if(mode==='cand'){o.push(`<br>出目${U.roll?U.roll.v:''}で行ける候補です。「ここへ移動」で確定します。`);return o.join(' ')}
+ if(mode==='plan'){o.push('<br>'+reachInfo(i));return o.join(' ')}
  if(mode==='noncand'){o.push(`<br>出目${U.roll?U.roll.v:''}では行けないマスです(光るマスが行き先)。`);return o.join(' ')}
  if(p&&p.status==='run'){const pos=mvPos(),d=bfs(pos,p.prio).d[i];const who=m.minion?'子分':'コマ';
   if(d===0)o.push(`いま${who}がいる場所。`);else if(d<0)o.push(`${who}からは今は届かない。`);
@@ -728,14 +755,14 @@ function faceTapped(i){
  if(U.pending&&U.phase==='rolled'&&U.cands.includes(i)){U.sel=i;U.plan=-1;render();return}
  if(U.pending&&U.phase==='place'&&U.place.includes(i)){U.sel=i;render();return}
  if(U.phase==='rolled')U.sel=-1; // 候補外を調べたら、誤って確定しないよう選択を外す
- U.plan=U.plan===i?-1:i;render();
+ U.plan=U.plan===i?-1:i;U.prev=null;U.exp=false;U.grid=false;render();
 }
 // 説明欄は描画のたびに今の選択から作り直す。対象が変わったら先頭に戻す
 let infoKey='',infoHtml='';
 function setInfo(key,html){const el=$('#info');if(html!==infoHtml){el.innerHTML=html;infoHtml=html}if(key!==infoKey){el.scrollTop=0;infoKey=key}}
 function updateInfo(human){
  if(U.phase==='rolled'&&human&&U.sel>=0){setInfo('c'+U.sel,sqInfo(U.sel,'cand'));return}
- if(U.plan>=0){setInfo('p'+U.plan,sqInfo(U.plan,U.phase==='rolled'&&human?'noncand':'plain'));return}
+ if(U.plan>=0){setInfo('p'+U.plan,sqInfo(U.plan,U.phase==='rolled'&&human?'noncand':U.phase==='choose'&&human?'plan':'plain'));return}
  setInfo('','')}
 
 // ----- パネル -----
@@ -756,17 +783,27 @@ function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
  // ダイス
  const list=U.mode==='minion'&&U.phase==='choose'?p.dice:p.dice;
  $('#tray').innerHTML=list.map(d=>{const D=DICE[d.k];const ok=choose&&dieOk(p,d);const on=U.par?U.two.includes(d.id):U.die===d.id;
-  const lab=U.mode==='minion'&&U.phase==='choose'?`<small>資金−${D.f}${U.avail.some(x=>x.id===d.id)?'':'・使用済み'}</small>`:`<small>${D.lo}〜${D.hi}</small>`;
+  const pv=choose&&U.plan>=0&&!U.par&&!stopWhy(U.plan,p,m.minion)?(dieOk(p,d)?(v=>v>0?pct(v):'届かない')(hitP([d.k],mvPos(),U.plan,p,m.minion,p.prio)):dieNo(p,d)):'';
+  const lab=U.mode==='minion'&&U.phase==='choose'?`<small>資金−${D.f}${U.avail.some(x=>x.id===d.id)?'':'・使用済み'}${pv?'・'+pv:''}</small>`:`<small>${pv||`${D.lo}〜${D.hi}`}</small>`;
   return`<button data-id="${d.id}" aria-pressed="${on&&U.phase==='choose'}" ${ok?'':'disabled'}>${D.n}${lab}</button>`}).join('');
- $('#tray').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=+b.dataset.id;if(U.par){U.two=U.two.includes(id)?U.two.filter(x=>x!==id):[...U.two,id].slice(-2)}else U.die=id;U.prev=null;render()});
- // 事前確認
+ $('#tray').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=+b.dataset.id;if(U.par){U.two=U.two.includes(id)?U.two.filter(x=>x!==id):[...U.two,id].slice(-2)}else U.die=id;if(!U.exp)U.prev=null;render()});
+ // 事前確認: ふだんは閉じておき、「出目から探す」で1つずつ切り替える(No.02)
  const keys=U.par?U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k):(dieById(p,U.die)?[dieById(p,U.die).k]:[]);
- const pos=mvPos();
- if(keys.length&&(U.phase==='choose')){const pb=probs(keys);$('#pvl').textContent=`振る前に確認: ${keys.map(k=>DICE[k].n).join('+')}の出目ごとの行き先(数字をタップ)`;
-  $('#prev').innerHTML=Object.keys(pb).map(Number).map(r=>{const c=eff(r)>0?ring(pos,eff(r),p,m.minion,p.prio).length:0;const hit=U.plan>=0&&bfs(pos,p.prio).d[U.plan]===eff(r);
-   return`<button data-r="${r}" class="${c?'':'none'} ${hit?'hit':''}" aria-pressed="${U.prev===r}" aria-label="出目${r}: 行き先${c}か所">${r}<small>${eff(r)<=0?(r===0?'熟考':'その場'):c?c+'か所':'なし'}</small></button>`}).join('');
-  $('#prev').querySelectorAll('button').forEach(b=>b.onclick=()=>{const r=+b.dataset.r;U.prev=U.prev===r?null:r;render()})}
- else if(U.phase!=='rolling'&&U.phase!=='moving'){$('#prev').innerHTML='';$('#pvl').textContent=U.phase==='rolled'?'光るマスが行き先です':U.phase==='place'?'紫のマスに置けます':'振る前に確認: 出目ごとの行き先'}
+ const pos=mvPos(),PV=$('#prev'),PL=$('#pvl');
+ if(choose){
+  if(!U.exp){PL.textContent='気になるマスをタップすると、効果と必要な出目がわかります';PV.className='';PV.innerHTML='<button id="pOpen">出目から探す</button>';
+   $('#pOpen').onclick=()=>{U.exp=true;U.grid=false;U.plan=-1;U.prev=null;render()}}
+  else{const ready=keys.length&&(!U.par||keys.length===2);const vals=ready?Object.keys(probs(keys)).map(Number).sort((a,b)=>a-b):[];
+   if(!vals.includes(U.prev))U.prev=vals.length?vals[0]:null;
+   const lab=r=>{const e=eff(r),c=e>0?ring(pos,e,p,m.minion,p.prio).length:0;return`出目${r}${e!==r?`(−2で${Math.max(0,e)})`:''}・${e<=0?(r===0?'熟考':'その場'):c?c+'か所':'行き先なし'}`};
+   PL.textContent=ready?`${keys.map(k=>DICE[k].n).join('+')}の出目ごとの行き先(青いマス)。数字をタップで一覧`:U.par?'並列処理: ダイスを2個選んでください':'ダイスを選んでください';
+   if(U.grid&&vals.length){PV.className='grid';PV.innerHTML=vals.map(r=>`<button data-r="${r}" aria-pressed="${U.prev===r}" aria-label="${lab(r)}">${r}</button>`).join('');
+    PV.querySelectorAll('button').forEach(b=>b.onclick=()=>{U.prev=+b.dataset.r;U.grid=false;render()})}
+   else{const k=vals.indexOf(U.prev);PV.className='step';
+    PV.innerHTML=`<button id="pL" aria-label="ひとつ前の出目" ${k>0?'':'disabled'}>◀</button><button id="pN" class="num" aria-label="出目を一覧から選ぶ" ${vals.length?'':'disabled'}>${U.prev===null?'—':lab(U.prev)}</button><button id="pR" aria-label="ひとつ後の出目" ${k>=0&&k<vals.length-1?'':'disabled'}>▶</button><button id="pX">閉じる</button>`;
+    $('#pL').onclick=()=>{if(k>0){U.prev=vals[k-1];render()}};$('#pR').onclick=()=>{if(k<vals.length-1){U.prev=vals[k+1];render()}};
+    $('#pN').onclick=()=>{U.grid=true;render()};$('#pX').onclick=()=>{U.exp=false;U.grid=false;U.prev=null;render()}}}}
+ else if(U.phase!=='rolling'&&U.phase!=='moving'){PV.className='';PV.innerHTML='';PL.textContent=U.phase==='rolled'&&human?'光るマスをタップすると説明が出ます。「ここへ移動」で確定':U.phase==='place'?'紫のマスに置けます':'マスをタップすると内容がわかります'}
  // 操作
  const A=$('#act'),X=$('#ex');X.innerHTML='';
  if(G.over){A.innerHTML='<button class="primary" id="aNew">もう一度遊ぶ</button>';$('#aNew').onclick=newGame;return}
@@ -858,7 +895,7 @@ function settings(){let c=JSON.parse(JSON.stringify(CFG));const box=$('#box2');
  draw();$('#ov2').classList.remove('hide')}
 function help(){sheet('遊び方',`<p>AIになって、ダイスを集め、AGIタワーを目指したり、ステータスを育てたりして、4部門の順位点で総合優勝を目指します。</p>
 <h3>手番</h3><ul><li>手番の初めに、フォロワー段階と同じだけ資金が入ります(広告収益)。</li>
-<li>ダイスを1個選んで振り、出目と<b>最短距離がちょうど同じ</b>マスから行き先を選びます。振る前に出目ごとの行き先を確認できます。十面の0は熟考でその場にとどまります。</li>
+<li>ダイスを1個選んで振り、出目と<b>最短距離がちょうど同じ</b>マスから行き先を選びます。振る前に気になるマスをタップすると、必要な出目と手持ちのダイスごとの確率が出ます。「出目から探す」で出目ごとの行き先も確かめられます。振ったあとは光るマスをタップすると説明が出て、「ここへ移動」で確定します。十面の0は熟考でその場にとどまります。</li>
 <li>アイコンやマスをタップすると、内容と発動条件、コマからの距離が下に出ます。</li></ul>
 <h3>ダイス</h3><ul><li>はじめは六面1個。四面と八面は全員が1回ずつもらえるイベント、十面(0〜9)と十二面は宝箱の中だけ。</li><li>持てるのは4個まで、同じ種類は2個まで。</li></ul>
 <h3>AGIタワー</h3><ul><li>塔の壁(黄色いマス)が挑戦マス。ここにいる番に、移動の代わりにダイス2個で挑戦し、合計13以上でAGIに到達。失敗の救済はなし。</li></ul>
