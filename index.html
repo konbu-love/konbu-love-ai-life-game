@@ -623,7 +623,10 @@ function draw(t){requestAnimationFrame(draw);if(!VW||!G)return;const dt=Math.min
    if(i===U.plan)poly(q,null,dark?'#fff':'#111',2.5);
    if(showNum&&me&&U.phase!=='moving'){const dd=bfs(mpos,me.prio).d[i];if(dd>0&&dd<=12){const c=pr(FC[i],K,ox,oy);text(c,''+dd,K*.3,dark)}}
   }});
-  const ic=iconOf(i,me);if(ic){const n=f.n,c=FC[i];const p=pr([c[0]+n[0]*.2,c[1]+n[1]*.2,c[2]+n[2]*.2],K,ox,oy);items.push({d:p[2]-.15,fn:()=>drawIcon(ic,p,K,dark)})}
+  const ic=iconOf(i,me);if(ic){const n=f.n,c=FC[i],ta=tangents(n)[0];
+   // 挑戦マスに宝箱(形見)があるときは、同じマスの中で宝箱と「挑」を左右に並べる(開封前も開封後も)
+   const parts=ic.t==='chest'&&CHAL.has(i)?[[Object.assign({},ic,{sc:.72}),-.2],[{t:'badge',bg:'#6b3f00',s:'挑',dice:true,chal:true,sc:.72},.22]]:[[ic,0]];
+   for(const [it,o] of parts){const p=pr([0,1,2].map(k=>c[k]+n[k]*.2+ta[k]*o),K,ox,oy);items.push({d:p[2]-.15,fn:()=>drawIcon(it,p,K,dark)})}}
  }
  const toks=tokens();toks.forEach(tk=>{const st=ANIM[tk.key]||restOf(tk,toks);bot(items,st,tk,K,ox,oy,dark)});
  {const c=pr([5,7,3.1],K,ox,oy);items.push({d:c[2]-.4,fn:()=>flag(c,K,dark)})}
@@ -665,7 +668,7 @@ function iconOf(i,me){
   const s=e.c==='plus'?'+':e.c==='minus'?'−':e.c==='dice'?(e.die==='d4'?'4':'8'):i===26?'並':i===34?'学':'株';
   return{t:'badge',bg:{plus:'#1a9e4a',minus:'#d0342c',dice:'#2f7bff',special:'#c08a00'}[e.c],s,used,dice:e.c==='dice'}}
  return null}
-function drawIcon(ic,p,K,dark){const s=Math.max(8,K*.24),x=p[0],y=p[1];ctx.save();ctx.lineJoin='round';
+function drawIcon(ic,p,K,dark){const s=Math.max(8,K*.24)*(ic.sc||1),x=p[0],y=p[1];ctx.save();ctx.lineJoin='round';
  if(ic.t==='badge'){ctx.globalAlpha=ic.used?.35:1;ctx.fillStyle=ic.bg;ctx.strokeStyle=ic.chal?'#ffd24a':'rgba(255,255,255,.9)';ctx.lineWidth=ic.chal?2.2:1.5;ctx.beginPath();if(ic.dice&&ctx.roundRect)ctx.roundRect(x-s*.85,y-s*.85,s*1.7,s*1.7,s*.3);else ctx.arc(x,y,s*.85,0,7);ctx.fill();ctx.stroke();
   ctx.fillStyle='#fff';ctx.font=`800 ${s*1.05}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ic.s,x,y+s*.05);
   if(ic.used){ctx.globalAlpha=1;ctx.fillStyle=dark?'#eceef2':'#17191e';ctx.font=`800 ${s*.8}px sans-serif`;ctx.fillText('✓',x+s*.8,y-s*.8)}}
