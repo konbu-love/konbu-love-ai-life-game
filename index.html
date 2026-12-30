@@ -249,7 +249,7 @@ function newState(cfg){
   used:new Set(),minion:null,fw:0,prio:false,fx:{},parallel:0,tries:0,lane:0,stayK:0}));
  const spots=CHEST_SPOTS.slice(0,2*n),items=shuffle(CHEST_SET[n].slice()),chests={};
  spots.forEach((s,i)=>chests[s]={item:items[i],open:false});
- return{id:Math.random(),n,players,cur:0,round:1,fw:[],fwVer:0,redund:false,chests,agiCount:0,endSeq:0,over:false,result:null,log:[]};
+ return{id:Math.random(),n,players,cur:0,round:1,opened:[],fw:[],fwVer:0,redund:false,chests,agiCount:0,endSeq:0,over:false,result:null,log:[]};
 }
 
 // ----- 距離(妨害で通れないマスを除いて毎回計算) -----
@@ -273,7 +273,7 @@ const chestKind=ch=>DICE[ch.item]?'dice':ITEM[ch.item].k;
 const itemName=it=>DICE[it]?DICE[it].n+'ダイス':ITEM[it].n;
 // 通常宝箱(形見を除く)のうち、まだ開いていない箱の中身の内訳。最初の内訳(人数で決まる)から開いた箱の中身を引くだけなので、誰でも同じ情報になる
 function chestPool(kind){const all=CHEST_SET[G.n].filter(it=>(DICE[it]?'dice':ITEM[it].k)===kind);
- for(const s in G.chests){const c=G.chests[s];if(c.memento||!c.open||chestKind(c)!==kind)continue;const k=all.indexOf(c.item);if(k>=0)all.splice(k,1)}
+ for(const it of G.opened){const k=all.indexOf(it);if(k>=0)all.splice(k,1)} // 開いた通常箱の記録は盤面とは別に持つ(形見が同じ場所に出ても消えない)
  return all}
 // ----- 塔の入口(挑)の占有 -----
 function occupants(sq,mover,mm){const o=[];for(const q of G.players){if(q.status!=='run')continue;
@@ -285,6 +285,8 @@ function evictTo(from){return[...Array(N).keys()].filter(j=>safeSq(j)&&STATIC[fr
 async function evict(p,minion,why){const from=posOf(p,minion),to=evictTo(from);if(to===undefined)return;
  await IO.jump(p,minion,from,to);if(minion){p.minion.pos=to;p.minion.stayK=0}else{p.pos=to;p.stayK=0}
  log(`${pname(p,minion)}が入口から退いた(${why})`);await IO.say(`${pname(p,minion)}は入口から近くのマスへ退いた(${why})`,1800)}
+// 稼働を終えたAIのファイアウォールは、その時点で本人の分だけ外す(次の自分の番が来ないため)
+function clearFw(p){if(G.fw.some(f=>f.owner===p.id)){G.fw=G.fw.filter(f=>f.owner!==p.id);G.fwVer++;log(`${p.name}のファイアウォールが外れた`)}}
 // ----- 順位 -----
 function goalKey(p){if(p.status==='agi')return[0,p.end.order];if(p.status==='enman')return[1,p.end.dist];if(p.status==='forced')return[3,-p.end.seq];return[2,towerProg(p)]}
 const CATS={goal:'ゴール着順',bm:'ベンチマーク',fl:'フォロワー数',money:'資金'};
@@ -385,7 +387,7 @@ async function gainDie(p,k){
  if(p.dice.length>4){let id=await decide('discard',p,{});if(!dieById(p,id))id=p.dice[0].id;const g=dieById(p,id);p.dice=p.dice.filter(d=>d.id!==id);log(`${p.name}は${DICE[g.k].n}を捨てた`);await IO.say(`${p.name}は${DICE[g.k].n}を捨てた`)}
  return'ok'}
 async function openChest(p,minion,sq,ch){
- ch.open=true;ch.by=p.id;const it=ch.item,who=pname(p,minion);
+ ch.open=true;ch.by=p.id;const it=ch.item,who=pname(p,minion);if(!ch.memento)G.opened.push(it); // 開けた時点で一度だけ数える(中身を受け取れなくても)
  const name=DICE[it]?DICE[it].n+'ダイス':ITEM[it].n;
  log(`${who}が${ch.memento?ch.from+'の形見の':''}宝箱を開けた: ${name}`);
  await IO.chest(p,minion,sq,ch,name);
@@ -419,7 +421,7 @@ function dropMemento(p){
  let s=p.pos;if(!ok(s)){const c=[...Array(N).keys()].filter(ok).sort((a,b)=>STATIC[p.pos][a]-STATIC[p.pos][b]);s=c[0]}
  if(s===undefined)return;G.chests[s]={item:big.k,open:false,memento:true,from:p.name};log(`${p.name}の形見の宝箱(${DICE[big.k].n})が出た`);return s}
 async function forcedEnd(p,why,v){
- p.status='forced';p.fl=Math.floor(p.fl/2);p.end={seq:++G.endSeq,why};const m=p.minion;p.minion=null;const s=dropMemento(p);
+ p.status='forced';clearFw(p);p.fl=Math.floor(p.fl/2);p.end={seq:++G.endSeq,why};const m=p.minion;p.minion=null;const s=dropMemento(p);
  log(`${p.name}が強制サ終(${why})`);
  await IO.big(p,'強制サ終',`${v!==undefined?`<p class="big">${v}</p>`:''}<p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は${esc(why)}により、サービスを終了しました。フォロワーは半分になりました。ご利用ありがとうございました。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`);
 }
@@ -427,7 +429,7 @@ async function doEnd(p,id,used){
  if(G.round<END_ROUND||!dieById(p,id)){await IO.say('まだサ終宣言はできません');return}
  used.add(id);const d=dieById(p,id),v=rollDie(d.k),t=tier(p);
  await IO.rolled(p,false,[d.k],v,''+v);
- if(v<=t){p.status='enman';p.end={dist:towerProg(p),seq:++G.endSeq};p.lane=0;p.minion=null;const s=dropMemento(p);log(`${p.name}が円満サ終`);
+ if(v<=t){p.status='enman';clearFw(p);p.end={dist:towerProg(p),seq:++G.endSeq};p.lane=0;p.minion=null;const s=dropMemento(p);log(`${p.name}が円満サ終`);
   await IO.big(p,'円満サ終',`<p class="big">${v} ≦ ${t}</p><p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は多くのユーザーに見送られ、惜しまれつつサービスを終了しました。これまでのご愛顧に感謝いたします。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`)}
  else{log(`${p.name}のサ終宣言は失敗(${v}>${t})`);await IO.say(`${p.name}のサ終宣言: ${v}はフォロワー段階${t}より大きい。ユーザーに引き止められた`,2200)}
 }
@@ -443,7 +445,7 @@ async function doTower(p,pair,used){
  await IO.say(`${p.name}の入場試験: 合計${s}で不合格。居残り抽選は${r}で${stay?'居残り':'退去'}(${STAY_ROLL}以上で居残り)`,2400);
  if(!stay)await evict(p,false,'居残り抽選に外れた')}
 async function reachAGI(p){
- p.status='agi';p.end={order:++G.agiCount};p.lane=0;p.minion=null;
+ p.status='agi';clearFw(p);p.end={order:++G.agiCount};p.lane=0;p.minion=null;
  const roof=[...ROOF].find(r=>!G.players.some(q=>q!==p&&q.status==='agi'&&q.pos===r))??68;
  await IO.jump(p,false,p.pos,roof);p.pos=roof;log(`${p.name}がAGIに到達(${p.end.order}番目)`);
  await IO.big(p,'AGIへの道へ!',`<p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は塔を登りきってAGIへ到達し、新しい世界へ旅立ちました(${p.end.order}番目)。持ち物ごと旅立ったので形見は残りません。</p>`)}
