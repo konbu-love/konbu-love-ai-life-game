@@ -32,9 +32,9 @@ header button{min-height:40px;padding:2px 8px;font-size:12.5px}
 #board button.off{opacity:.6}
 #board b{font-size:12px;display:flex;align-items:center;gap:4px;white-space:nowrap}
 #board span{display:block;color:var(--sub);font-weight:500;white-space:nowrap}
-#stage{position:relative;flex:1;min-height:0}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden}
 canvas{display:block;width:100%;height:100%;touch-action:none}
-#cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px}
+#cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px;max-height:calc(100% - 16px);overflow-y:auto;scrollbar-width:none}
 #cam button{width:44px;height:44px;padding:0;font-size:18px;background:var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.15)}
 #cam button.t{font-size:12px}
 #toast{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 70px);background:var(--ink);color:var(--panel);padding:7px 12px;border-radius:12px;font-weight:700;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}
@@ -47,12 +47,13 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #tray{display:flex;gap:5px;flex-wrap:wrap}
 #tray button{min-height:40px;padding:3px 9px;font-size:13px}
 #tray button small{font-weight:500;opacity:.75;margin-left:3px}
-#pv{height:60px;display:flex;flex-direction:column;gap:2px}
-#pv:has(#prev.grid) #pvl{display:none}
+#pv{height:40px;display:flex;flex-direction:column}
 #prev{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;flex:1;min-height:0;align-items:flex-start}
 #prev.step button.num{flex:1}
-#prev.grid{flex-wrap:wrap;overflow-x:hidden;overflow-y:auto;align-content:flex-start}
-#prev.grid button{min-height:28px;min-width:38px}
+#info .grid{display:flex;flex-wrap:wrap;gap:4px}
+#info .grid button{min-height:30px;min-width:40px;padding:2px 6px;font-size:13px}
+#info .hint{color:var(--sub)}
+#ex button.tower{background:var(--accent);color:#fff;border-color:var(--accent);font-size:14px}
 #prev button{min-height:36px;min-width:40px;padding:2px 5px;font-size:13px;line-height:1.1;flex:none}
 #prev button small{display:block;font-size:10px;font-weight:500;opacity:.8}
 #prev button.none{opacity:.45}
@@ -64,7 +65,7 @@ canvas{display:block;width:100%;height:100%;touch-action:none}
 #ex button{flex:1 1 auto;min-height:40px;font-size:13px;padding:4px 8px}
 #res{font-size:28px;font-weight:800;min-width:54px;text-align:center;line-height:1}
 #res small{display:block;font-size:10.5px;color:var(--sub);font-weight:700}
-#info{font-size:12.5px;color:var(--sub);height:4.4em;overflow-y:auto;line-height:1.45;overscroll-behavior:contain}
+#info{font-size:12.5px;color:var(--ink);height:4.4em;overflow-y:auto;line-height:1.45;overscroll-behavior:contain;margin:-1px 0 0;padding:0 0 4px;border-bottom:1px solid var(--line)}
 #info b{color:var(--ink)}
 
 .ovl{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:9}
@@ -122,12 +123,12 @@ li{margin:3px 0}
 <div id="toast" role="status"></div>
 </div>
 <div id="panel">
+<div id="info" aria-live="polite"></div>
 <div class="row"><span id="who"></span></div>
 <div id="tray" role="group" aria-label="ダイス"></div>
-<div id="pv"><div class="lbl" id="pvl">気になるマスをタップすると、効果と必要な出目がわかります</div><div id="prev"></div></div>
+<div id="pv"><div id="prev"></div></div>
 <div id="act"></div>
 <div id="ex"></div>
-<div id="info"></div>
 </div>
 </div>
 <div id="ov" class="ovl hide"><div id="box" class="box" role="dialog" aria-modal="true"></div></div>
@@ -603,6 +604,7 @@ function draw(t){requestAnimationFrame(draw);if(!VW||!G)return;const dt=Math.min
  let pvSet=new Set();
  if(U.phase==='choose'&&U.prev!==null&&me){pvSet=new Set(ring(mpos,eff(U.prev),me,m.minion,me.prio))}
  const plc=new Set(U.phase==='place'?U.place:[]);
+ const chl=ROOF.has(U.plan)?CHAL:new Set(); // 屋上を調べている間だけ、挑戦マスを緑の枠で示す
  const path=new Set(U.phase==='rolled'&&U.sel>=0&&me?pathTo(mpos,U.sel,U.ign||me.prio):[]);
  const fwS=new Map(G.fw.map(f=>[f.sq,f.owner]));
  VISF=[];
@@ -615,6 +617,7 @@ function draw(t){requestAnimationFrame(draw);if(!VW||!G)return;const dt=Math.min
    if(plc.has(i))poly(q,`rgba(140,80,230,${.25+.25*pulse})`,'#8a4fd8',2);
    if(hl.has(i))poly(q,`rgba(255,122,26,${.35+.35*pulse})`,'#ff7a1a',2);
    if(pvSet.has(i))poly(q,'rgba(47,123,255,.38)','#2f7bff',2);
+   if(chl.has(i))poly(q,`rgba(0,150,120,${.18+.2*pulse})`,'#00967a',3.5);
    if(path.has(i)&&!hl.has(i))poly(q,'rgba(255,122,26,.18)',null);
    if(i===U.sel&&(U.phase==='rolled'||U.phase==='place'))poly(q,U.phase==='place'?'rgba(140,80,230,.8)':'rgba(255,90,20,.75)',U.phase==='place'?'#5b21b6':'#c2410c',3);
    if(i===U.plan)poly(q,null,dark?'#fff':'#111',2.5);
@@ -657,12 +660,13 @@ function iconOf(i,me){
  if(ch)return{t:'chest',open:ch.open,col:ch.memento?CHEST_COL.memento:CHEST_COL[DICE[ch.item]?'dice':ITEM[ch.item].k],mem:ch.memento};
  if(i===FIRE)return{t:'fire'};if(i===CRASH)return{t:'crash',ok:me&&crashEligible(me)};
  if(isLinkSq(i))return{t:'badge',bg:'#4b5bd6',s:i===5||i===63?'⇅':'⇄'};
+ if(CHAL.has(i))return{t:'badge',bg:'#6b3f00',s:'挑',dice:true,chal:true};
  const e=EV[i];if(e){const used=me&&me.used.has(i)&&!e.repeat;
   const s=e.c==='plus'?'+':e.c==='minus'?'−':e.c==='dice'?(e.die==='d4'?'4':'8'):i===26?'並':i===34?'学':'株';
   return{t:'badge',bg:{plus:'#1a9e4a',minus:'#d0342c',dice:'#2f7bff',special:'#c08a00'}[e.c],s,used,dice:e.c==='dice'}}
  return null}
 function drawIcon(ic,p,K,dark){const s=Math.max(8,K*.24),x=p[0],y=p[1];ctx.save();ctx.lineJoin='round';
- if(ic.t==='badge'){ctx.globalAlpha=ic.used?.35:1;ctx.fillStyle=ic.bg;ctx.strokeStyle='rgba(255,255,255,.9)';ctx.lineWidth=1.5;ctx.beginPath();if(ic.dice&&ctx.roundRect)ctx.roundRect(x-s*.85,y-s*.85,s*1.7,s*1.7,s*.3);else ctx.arc(x,y,s*.85,0,7);ctx.fill();ctx.stroke();
+ if(ic.t==='badge'){ctx.globalAlpha=ic.used?.35:1;ctx.fillStyle=ic.bg;ctx.strokeStyle=ic.chal?'#ffd24a':'rgba(255,255,255,.9)';ctx.lineWidth=ic.chal?2.2:1.5;ctx.beginPath();if(ic.dice&&ctx.roundRect)ctx.roundRect(x-s*.85,y-s*.85,s*1.7,s*1.7,s*.3);else ctx.arc(x,y,s*.85,0,7);ctx.fill();ctx.stroke();
   ctx.fillStyle='#fff';ctx.font=`800 ${s*1.05}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ic.s,x,y+s*.05);
   if(ic.used){ctx.globalAlpha=1;ctx.fillStyle=dark?'#eceef2':'#17191e';ctx.font=`800 ${s*.8}px sans-serif`;ctx.fillText('✓',x+s*.8,y-s*.8)}}
  else if(ic.t==='chest'){if(ic.open){ctx.globalAlpha=.45;ctx.fillStyle='#8a6a45';ctx.strokeStyle='#5a3510';ctx.lineWidth=1.2;ctx.fillRect(x-s*.9,y-s*.2,s*1.8,s*.9);ctx.strokeRect(x-s*.9,y-s*.2,s*1.8,s*.9)}
@@ -730,12 +734,12 @@ function reachInfo(i){const m=mv(),p=m.p,minion=m.minion,pos=mvPos(),o=[];
  return o.join('<br>')}
 function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
  const ch=G.chests[i];
- if(ROOF.has(i))o.push('<b>AGIタワーの屋上(AGIへの道)</b>。挑戦マスでダイス2個の合計13以上を出すと着ける。移動では入れない。');
- else if(CHAL.has(i))o.push('<b>AGIタワーの挑戦マス</b>。ここにいる番に、移動の代わりにダイス2個で挑戦できる。合計13以上で成功、失敗の救済はなし。');
+ if(ROOF.has(i))o.push('<b>AGIタワーの屋上(AGIへの道)</b>。塔の壁の「挑」のマスに止まり、次の自分の番に移動の代わりにダイス2個で合計13以上を出すと着ける。移動では入れない。<b>緑の枠が挑戦マス(8か所)</b>。裏側は⟲⟳で回して確かめられる。');
+ else if(CHAL.has(i))o.push('<b>AGIタワーの挑戦マス(挑)</b>。ここに止まったら、次の自分の番に移動の代わりにダイス2個で挑戦できる。合計13以上で成功、失敗の救済はなし。子分は挑戦できない。');
  if(i===START)o.push('<b>スタート</b>。');
  if(ch){const kind=DICE[ch.item]?'ダイス':CHEST_KIND[ITEM[ch.item].k];
   if(ch.open){const by=G.players[ch.by];o.push(`<b>${ch.memento?'形見の':''}宝箱(開封済み)</b>。中身は${DICE[ch.item]?DICE[ch.item].n+'ダイス':ITEM[ch.item].n}。開けたのは${esc(by?by.name:'')}。`)}
-  else if(ch.memento)o.push(`<b>形見の宝箱</b>(${esc(ch.from)}の${DICE[ch.item].n}ダイス)。先着1回。子分も開けられる。`);
+  else if(ch.memento)o.push(`<b>形見の宝箱(${esc(ch.from)}の${DICE[ch.item].n}ダイス)</b>。先着1回。子分も開けられる。`);
   else o.push(`<b>宝箱(${kind})</b>。先着1回で、開けたらもう出ない。中身は開けるまで秘密。子分も開けられる(報酬は本体のもの)。`)}
  if(i===FIRE)o.push('<b>大炎上</b>。本体が止まると手持ちのダイスを1個選んで振る。最大の目なら面数×3のフォロワーとベンチマークを得て復活、それ以外は強制サ終。子分は止まれない。');
  if(i===CRASH)o.push(`<b>鯖落ち</b>。稼働中のAIの中で暫定総合点が最下位のAIだけ止まれる(全員同点のとき、稼働中が1体だけのときは誰も止まれない)。止まると全員のゲームが終わり、ランキングは出ない。冗長化が設置されていれば1回だけ止まり、止めたAIは大炎上と同じ判定(ボーナスなし)。子分は止まれない。<br>いま止まれるAI: ${crashNames()}。冗長化: ${G.redund?'設置中':'なし'}。`);
@@ -743,9 +747,10 @@ function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
  if(i===46||i===12)o.push('<b>ゲート</b>。止まると左奥の床とキューブの上の間をワープする。何度でも使える。');
  const e=EV[i];if(e)o.push(evInfo(i,e,p));
  const fw=G.fw.find(f=>f.sq===i);if(fw)o.push(`<b>ファイアウォール</b>(${esc(G.players[fw.owner].name)}が設置)。${esc(G.players[fw.owner].name)}の次の番まで止まることも通ることもできない(資金${BYPASS}か優先アクセスで通り抜けられる)。`);
- if(!o.length)o.push(`<b>空きマス</b>(${where(i)})。`);
+ if(!o.length)o.push(`<b>空きマス(${where(i)})</b>。`);
  if(mode==='cand'){o.push(`<br>出目${U.roll?U.roll.v:''}で行ける候補です。「ここへ移動」で確定します。`);return o.join(' ')}
- if(mode==='plan'){o.push('<br>'+reachInfo(i));return o.join(' ')}
+ if(mode==='plan'){const nm=o.map(t=>(t.match(/^<b>(.*?)<\/b>/)||[])[1]).filter(Boolean),body=o.map(t=>t.replace(/^<b>.*?<\/b>。?/,'')).join(' ').trim();
+  return`<b>${nm.join('・')}</b>　${reachInfo(i)}${body?'<br>'+body:''}`}
  if(mode==='noncand'){o.push(`<br>出目${U.roll?U.roll.v:''}では行けないマスです(光るマスが行き先)。`);return o.join(' ')}
  if(p&&p.status==='run'){const pos=mvPos(),d=bfs(pos,p.prio).d[i];const who=m.minion?'子分':'コマ';
   if(d===0)o.push(`いま${who}がいる場所。`);else if(d<0)o.push(`${who}からは今は届かない。`);
@@ -760,10 +765,22 @@ function faceTapped(i){
 // 説明欄は描画のたびに今の選択から作り直す。対象が変わったら先頭に戻す
 let infoKey='',infoHtml='';
 function setInfo(key,html){const el=$('#info');if(html!==infoHtml){el.innerHTML=html;infoHtml=html}if(key!==infoKey){el.scrollTop=0;infoKey=key}}
+function hintHtml(human){const m=mv(),p=m.p;if(!human||!p)return'<span class="hint">マスをタップすると内容がわかります</span>';
+ const onC=U.mode==='body'&&!m.minion&&CHAL.has(p.pos);
+ if(U.phase==='choose'&&U.exp)return'<span class="hint">青いマスが、その出目で行ける場所です。◀▶か数字で出目を切り替えます。マスをタップすると、そのマスを調べます。</span>';
+ if(U.phase==='choose'&&onC){const w=towerWhy(p);return w?`<b>AGIタワーの挑戦マスにいます。</b>いまは挑戦できません: ${w}。`:`<b>AGIタワーの挑戦マスにいます。</b>この番は移動の代わりに「AGIに挑戦」できます(いちばん高い組で成功率${Math.round(bestPair(p).prob*100)}%)。`}
+ if(U.phase==='choose')return'<span class="hint">気になるマスをタップすると、効果と必要な出目がわかります</span>';
+ if(U.phase==='rolled')return(onC?'<b>今回は移動を選択済みです。</b>AGIへの挑戦は、挑戦マスにいる次の番にできます。':'')+'<span class="hint">光るマスをタップすると説明が出ます。「ここへ移動」で確定します。</span>';
+ if(U.phase==='place')return'<span class="hint">紫のマスにファイアウォールを置けます</span>';
+ return'<span class="hint">マスをタップすると内容がわかります</span>'}
+// 挑戦できない理由(できるなら空文字)
+function towerWhy(p){if(p.dice.length<2)return'ダイスがもう1個必要(2個の合計で挑戦)';let mx=0;for(let a=0;a<p.dice.length;a++)for(let b=a+1;b<p.dice.length;b++)mx=Math.max(mx,DICE[p.dice[a].k].hi+DICE[p.dice[b].k].hi);
+ return mx<13?`2個の最大合計が13未満(いまは最大${mx})`:''}
 function updateInfo(human){
+ if(U.phase==='choose'&&U.exp&&U.grid&&human)return; // 出目の一覧を説明欄に出している
  if(U.phase==='rolled'&&human&&U.sel>=0){setInfo('c'+U.sel,sqInfo(U.sel,'cand'));return}
  if(U.plan>=0){setInfo('p'+U.plan,sqInfo(U.plan,U.phase==='rolled'&&human?'noncand':U.phase==='choose'&&human?'plan':'plain'));return}
- setInfo('','')}
+ setInfo('h'+U.phase,hintHtml(human))}
 
 // ----- パネル -----
 let toastT=0;function toast(s,ms){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),ms||2200)}
@@ -789,21 +806,20 @@ function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
  $('#tray').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=+b.dataset.id;if(U.par){U.two=U.two.includes(id)?U.two.filter(x=>x!==id):[...U.two,id].slice(-2)}else U.die=id;if(!U.exp)U.prev=null;render()});
  // 事前確認: ふだんは閉じておき、「出目から探す」で1つずつ切り替える(No.02)
  const keys=U.par?U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k):(dieById(p,U.die)?[dieById(p,U.die).k]:[]);
- const pos=mvPos(),PV=$('#prev'),PL=$('#pvl');
+ const pos=mvPos(),PV=$('#prev');
  if(choose){
-  if(!U.exp){PL.textContent='気になるマスをタップすると、効果と必要な出目がわかります';PV.className='';PV.innerHTML='<button id="pOpen">出目から探す</button>';
+  if(!U.exp){PV.className='';PV.innerHTML='<button id="pOpen">出目から探す</button>';
    $('#pOpen').onclick=()=>{U.exp=true;U.grid=false;U.plan=-1;U.prev=null;render()}}
   else{const ready=keys.length&&(!U.par||keys.length===2);const vals=ready?Object.keys(probs(keys)).map(Number).sort((a,b)=>a-b):[];
    if(!vals.includes(U.prev))U.prev=vals.length?vals[0]:null;
    const lab=r=>{const e=eff(r),c=e>0?ring(pos,e,p,m.minion,p.prio).length:0;return`出目${r}${e!==r?`(−2で${Math.max(0,e)})`:''}・${e<=0?(r===0?'熟考':'その場'):c?c+'か所':'行き先なし'}`};
-   PL.textContent=ready?`${keys.map(k=>DICE[k].n).join('+')}の出目ごとの行き先(青いマス)。数字をタップで一覧`:U.par?'並列処理: ダイスを2個選んでください':'ダイスを選んでください';
-   if(U.grid&&vals.length){PV.className='grid';PV.innerHTML=vals.map(r=>`<button data-r="${r}" aria-pressed="${U.prev===r}" aria-label="${lab(r)}">${r}</button>`).join('');
-    PV.querySelectorAll('button').forEach(b=>b.onclick=()=>{U.prev=+b.dataset.r;U.grid=false;render()})}
-   else{const k=vals.indexOf(U.prev);PV.className='step';
-    PV.innerHTML=`<button id="pL" aria-label="ひとつ前の出目" ${k>0?'':'disabled'}>◀</button><button id="pN" class="num" aria-label="出目を一覧から選ぶ" ${vals.length?'':'disabled'}>${U.prev===null?'—':lab(U.prev)}</button><button id="pR" aria-label="ひとつ後の出目" ${k>=0&&k<vals.length-1?'':'disabled'}>▶</button><button id="pX">閉じる</button>`;
-    $('#pL').onclick=()=>{if(k>0){U.prev=vals[k-1];render()}};$('#pR').onclick=()=>{if(k<vals.length-1){U.prev=vals[k+1];render()}};
-    $('#pN').onclick=()=>{U.grid=true;render()};$('#pX').onclick=()=>{U.exp=false;U.grid=false;U.prev=null;render()}}}}
- else if(U.phase!=='rolling'&&U.phase!=='moving'){PV.className='';PV.innerHTML='';PL.textContent=U.phase==='rolled'&&human?'光るマスをタップすると説明が出ます。「ここへ移動」で確定':U.phase==='place'?'紫のマスに置けます':'マスをタップすると内容がわかります'}
+   const k=vals.indexOf(U.prev);PV.className='step';
+   PV.innerHTML=`<button id="pL" aria-label="ひとつ前の出目" ${k>0?'':'disabled'}>◀</button><button id="pN" class="num" aria-label="出目を一覧から選ぶ" aria-pressed="${U.grid}" ${vals.length?'':'disabled'}>${!ready?(U.par?'ダイスを2個選んでください':'ダイスを選んでください'):lab(U.prev)}</button><button id="pR" aria-label="ひとつ後の出目" ${k>=0&&k<vals.length-1?'':'disabled'}>▶</button><button id="pX">閉じる</button>`;
+   $('#pL').onclick=()=>{if(k>0){U.prev=vals[k-1];render()}};$('#pR').onclick=()=>{if(k<vals.length-1){U.prev=vals[k+1];render()}};
+   $('#pN').onclick=()=>{U.grid=!U.grid;render()};$('#pX').onclick=()=>{U.exp=false;U.grid=false;U.prev=null;render()};
+   if(U.grid&&vals.length){setInfo('g'+keys.join(),`<div class="grid">${vals.map(r=>`<button data-r="${r}" aria-pressed="${U.prev===r}" aria-label="${lab(r)}">${r}</button>`).join('')}</div>`);
+    $('#info').querySelectorAll('button[data-r]').forEach(b=>b.onclick=()=>{U.prev=+b.dataset.r;U.grid=false;render()})}}}
+ else if(U.phase!=='rolling'&&U.phase!=='moving'){PV.className='';PV.innerHTML=''}
  // 操作
  const A=$('#act'),X=$('#ex');X.innerHTML='';
  if(G.over){A.innerHTML='<button class="primary" id="aNew">もう一度遊ぶ</button>';$('#aNew').onclick=newGame;return}
@@ -815,7 +831,7 @@ function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
   $('#aRoll').onclick=()=>answer(U.par?{t:'move',two:U.two.slice()}:{t:'move',die:U.die});
   $('#aAuto').onclick=()=>answer(AI.turn(p,{fx:U.fx,fwDone:true}));
   const bp=bestPair(p),ex=[];
-  if(CHAL.has(p.pos))ex.push(`<button id="xT" ${bp.prob>0?'':'disabled'}>AGIに挑戦${bp.prob>0?'':'(届く組がない)'}</button>`);
+  if(CHAL.has(p.pos)){const w=towerWhy(p);ex.unshift(`<button id="xT" class="${w?'':'tower'}" ${w?'disabled':''}>${w?'AGIに挑戦できない: '+w:'AGIに挑戦(最大'+Math.round(bp.prob*100)+'%)'}</button>`)}
   if(G.round>=END_ROUND)ex.push('<button id="xE">サ終宣言</button>');
   if(p.fw>0&&!U.fwDone)ex.push(`<button id="xF">ファイアウォール(残り${p.fw})</button>`);
   if(p.parallel>0&&p.dice.length>=2&&!U.fx.small)ex.push(`<button id="xP" aria-pressed="${U.par}">並列処理(${p.parallel})</button>`);
