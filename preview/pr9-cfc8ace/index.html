@@ -1,0 +1,939 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<title>AI人生ゲーム 第3版 本編機能試作</title>
+<meta name="claude:search" content="スマホで遊べる立体すごろく「AI人生ゲーム」第3版の本編機能試作。横6×奥行8×高さ3の82マスの盤面で、人間とCPUの2〜4体が、ダイス集め、二つのダイスの合計13以上で挑むAGIタワー、宝箱、自律子分、ファイアウォールの妨害、冗長化、形見の宝箱、円満サ終・強制サ終・大炎上・鯖落ち、15周のサービス期限を遊べます。ゴール着順・ベンチマーク・フォロワー数・資金の4部門の順位点で総合順位を決めます。">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link href="https://fonts.googleapis.com/css2?family=M+PLUS+Rounded+1c:wght@500;700;800&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#e9ebef,#101216);--panel:light-dark(#ffffff,#1a1c21);--ink:light-dark(#17191e,#eceef2);--sub:light-dark(#5b616d,#a2a8b4);
+--line:light-dark(#dcdfe5,#2c2f37);--btn:light-dark(#eef0f3,#262930);--accent:light-dark(#e8590c,#ff8a3d);--blue:light-dark(#1f5fe0,#7aa4ff);--warn:light-dark(#d0342c,#ff6b63);--ok:light-dark(#18864b,#4cd38a);--pur:light-dark(#7a3fd0,#b991ff)}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:15px/1.5 "M PLUS Rounded 1c","Hiragino Maru Gothic ProN","Noto Sans JP",sans-serif;overflow:hidden;-webkit-tap-highlight-color:transparent}
+button{font:inherit;color:inherit;cursor:pointer;border:1px solid var(--line);border-radius:12px;background:var(--btn);min-height:44px;padding:6px 12px;font-weight:700;touch-action:manipulation}
+button:focus-visible,canvas:focus-visible{outline:3px solid var(--blue);outline-offset:2px}
+button:disabled{opacity:.35;cursor:default}
+button[aria-pressed=true]{background:var(--ink);color:var(--panel);border-color:var(--ink)}
+.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+.danger{background:var(--warn);color:#fff;border-color:var(--warn)}
+#app{display:flex;flex-direction:column;height:100dvh}
+header{display:flex;align-items:center;gap:5px;padding:5px 8px;padding-top:max(5px,env(safe-area-inset-top));background:var(--panel);border-bottom:1px solid var(--line)}
+header h1{font-size:14px;margin:0 auto 0 2px;font-weight:800;line-height:1.15}
+header h1 small{display:block;font-size:11px;color:var(--sub);font-weight:700}
+header button{min-height:40px;padding:2px 8px;font-size:12.5px}
+#board{display:flex;gap:5px;padding:5px 8px;background:var(--panel);border-bottom:1px solid var(--line);overflow-x:auto}
+#board button{flex:1 0 auto;min-width:76px;min-height:0;padding:4px 6px;font-size:11px;line-height:1.3;text-align:left;border-radius:10px;font-weight:700}
+#board button.cur{box-shadow:inset 0 0 0 2px var(--accent)}
+#board button.off{opacity:.6}
+#board b{font-size:12px;display:flex;align-items:center;gap:4px;white-space:nowrap}
+#board span{display:block;color:var(--sub);font-weight:500;white-space:nowrap}
+#stage{position:relative;flex:1;min-height:0;overflow:hidden}
+canvas{display:block;width:100%;height:100%;touch-action:none}
+#cam{position:absolute;right:8px;top:8px;display:flex;flex-direction:column;gap:6px;max-height:calc(100% - 16px);overflow-y:auto;scrollbar-width:none}
+#cam button{width:44px;height:44px;padding:0;font-size:18px;background:var(--panel);box-shadow:0 1px 4px rgba(0,0,0,.15)}
+#cam button.t{font-size:12px}
+#toast{position:absolute;left:50%;top:8px;transform:translateX(-50%);width:max-content;max-width:calc(100% - 70px);background:var(--ink);color:var(--panel);padding:7px 12px;border-radius:12px;font-weight:700;font-size:13.5px;opacity:0;transition:opacity .2s;pointer-events:none;text-align:center}
+#toast.on{opacity:.95}
+#srv{position:absolute;left:8px;top:8px;font-size:11px;font-weight:700;color:var(--sub);pointer-events:none;line-height:1.35}
+#panel{background:var(--panel);border-top:1px solid var(--line);padding:7px 10px;padding-bottom:max(7px,env(safe-area-inset-bottom));display:flex;flex-direction:column;gap:6px}
+.row{display:flex;gap:6px;align-items:center;flex-wrap:wrap}
+#who{font-weight:800;display:flex;align-items:center;gap:6px;flex-wrap:wrap}
+.dot{width:13px;height:13px;border-radius:4px;display:inline-block;flex:none}
+#tray{display:flex;gap:5px;flex-wrap:wrap}
+#tray button{min-height:40px;padding:3px 9px;font-size:13px}
+#tray button small{font-weight:500;opacity:.75;margin-left:3px}
+#pv{height:40px;display:flex;flex-direction:column}
+#prev{display:flex;gap:4px;overflow-x:auto;padding-bottom:2px;flex:1;min-height:0;align-items:flex-start}
+#prev.step button.num{flex:1}
+#info .grid{display:flex;flex-wrap:wrap;gap:4px}
+#info .grid button{min-height:30px;min-width:40px;padding:2px 6px;font-size:13px}
+#info .hint{color:var(--sub)}
+#ex button.tower{background:var(--accent);color:#fff;border-color:var(--accent);font-size:14px}
+#prev button{min-height:36px;min-width:40px;padding:2px 5px;font-size:13px;line-height:1.1;flex:none}
+#prev button small{display:block;font-size:10px;font-weight:500;opacity:.8}
+#prev button.none{opacity:.45}
+#prev button.hit{border-color:var(--blue);box-shadow:inset 0 0 0 2px var(--blue)}
+.lbl{font-size:12px;color:var(--sub);font-weight:700}
+#act,#ex{display:flex;gap:6px;align-items:center}
+#act button{flex:1;min-height:48px;font-size:16px}
+#ex{flex-wrap:wrap}#ex:empty{display:none}
+#ex button{flex:1 1 auto;min-height:40px;font-size:13px;padding:4px 8px}
+#res{font-size:28px;font-weight:800;min-width:54px;text-align:center;line-height:1}
+#res small{display:block;font-size:10.5px;color:var(--sub);font-weight:700}
+#info{font-size:12.5px;color:var(--ink);height:4.4em;overflow-y:auto;line-height:1.45;overscroll-behavior:contain;margin:-1px 0 0;padding:0 0 4px;border-bottom:1px solid var(--line)}
+#info b{color:var(--ink)}
+
+.ovl{position:fixed;inset:0;background:rgba(0,0,0,.45);display:flex;align-items:flex-end;justify-content:center;z-index:9}
+#ov2{z-index:10}
+.ovl.hide{display:none}
+.box{background:var(--panel);width:min(560px,100%);max-height:90dvh;overflow:auto;border-radius:18px 18px 0 0;padding:16px 16px max(16px,env(safe-area-inset-bottom))}
+.box h2{margin:0 0 8px;font-size:19px}
+.box h3{margin:12px 0 4px;font-size:15px}
+.box p{margin:6px 0}
+.box .btns{display:flex;gap:8px;margin-top:14px;flex-wrap:wrap}
+.box .btns button{flex:1 1 40%;min-height:48px}
+.box .list{display:flex;flex-direction:column;gap:6px;margin-top:10px}
+.box .list button{text-align:left;min-height:48px}
+.box .list button small{display:block;font-weight:500;color:var(--sub)}
+.set{border-top:1px solid var(--line);padding:10px 0}
+.set>b{display:block;margin-bottom:6px}
+.opt{display:flex;flex-wrap:wrap;gap:6px}
+.opt button{min-height:40px;font-size:13px}
+.prow{display:flex;gap:6px;align-items:center;margin:5px 0;flex-wrap:wrap}
+.prow span.n{flex:1;font-weight:700}
+.prow button{min-height:40px;font-size:13px;padding:4px 10px}
+.big{font-size:40px;font-weight:800;text-align:center;margin:6px 0}
+table{border-collapse:collapse;width:100%;font-size:12.5px;margin:6px 0}
+th,td{border-bottom:1px solid var(--line);padding:5px 4px;text-align:center}
+th:first-child,td:first-child{text-align:left}
+td small{color:var(--sub)}
+ul{padding-left:1.2em;margin:6px 0}
+li{margin:3px 0}
+.loglist{font-size:12.5px;line-height:1.5}
+@media (prefers-reduced-motion:reduce){#toast{transition:none}}
+</style>
+</head>
+<body>
+<div id="app">
+<header>
+<h1>AI人生ゲーム 第3版<small>本編機能試作</small></h1>
+<button id="bAuto" aria-pressed="false">自動</button>
+<button id="bLog">記録</button>
+<button id="bHelp">遊び方</button>
+<button id="bSet">設定</button>
+</header>
+<div id="board" role="group" aria-label="全員の状態。タップで順位表"></div>
+<div id="stage">
+<canvas id="cv" tabindex="0" aria-label="盤面。マスやアイコンをタップすると内容を確認できます。ドラッグで回転、2本指で拡大縮小と移動。"></canvas>
+<div id="srv"></div>
+<div id="cam">
+<button id="cL" aria-label="左へ90度回す">⟲</button>
+<button id="cR" aria-label="右へ90度回す">⟳</button>
+<button id="cIn" aria-label="拡大">＋</button>
+<button id="cOut" aria-label="縮小">－</button>
+<button id="cFit" class="t" aria-label="全体を表示">全体</button>
+<button id="cMe" class="t" aria-label="いま動かすコマを中心にする">コマ</button>
+<button id="cNum" class="t" aria-pressed="false" aria-label="コマからの距離の数字を表示">距離</button>
+</div>
+<div id="toast" role="status"></div>
+</div>
+<div id="panel">
+<div id="info" aria-live="polite"></div>
+<div class="row"><span id="who"></span></div>
+<div id="tray" role="group" aria-label="ダイス"></div>
+<div id="pv"><div id="prev"></div></div>
+<div id="act"></div>
+<div id="ex"></div>
+</div>
+</div>
+<div id="ov" class="ovl hide"><div id="box" class="box" role="dialog" aria-modal="true"></div></div>
+<div id="ov2" class="ovl hide"><div id="box2" class="box" role="dialog" aria-modal="true"></div></div>
+<script>
+{
+// ===== 盤面(移動試作の盤面Bをそのまま流用) =====
+const W=6,D=8;
+// 数字=床からの高さ。上の行が奥、下の行が手前。
+const ROWS=['022233','022233','000000','000010','011100','000000','001000','000000'];
+const H=[];for(let y=0;y<D;y++)H.push([...ROWS[D-1-y]].map(Number));
+const DIRS=[[1,0,0],[-1,0,0],[0,1,0],[0,-1,0],[0,0,1],[0,0,-1]];
+const inb=(x,y)=>x>=0&&x<W&&y>=0&&y<D;
+const solid=(x,y,z)=>z<0?true:(inb(x,y)&&z<=H[y][x]);
+const kOf=(v,n)=>v.join(',')+'|'+n.join(',');
+const F=[],IDX={},INERT=[];
+for(let y=0;y<D;y++)for(let x=0;x<W;x++)for(let z=0;z<=H[y][x];z++)for(const n of DIRS){
+ if(n[2]===-1)continue;const ux=x+n[0],uy=y+n[1],uz=z+n[2];
+ if(n[2]===0&&!inb(ux,uy)){if(z>=1)INERT.push({v:[x,y,z],n});continue}
+ if(solid(ux,uy,uz))continue;
+ IDX[kOf([x,y,z],n)]=F.length;F.push({v:[x,y,z],n,adj:[]});
+}
+const N=F.length;
+for(const f of F){const [x,y,z]=f.v,n=f.n;
+ for(const t of DIRS){if((t[0]===n[0]&&t[1]===n[1]&&t[2]===n[2])||(t[0]===-n[0]&&t[1]===-n[1]&&t[2]===-n[2]))continue;
+  const a=[x+t[0]+n[0],y+t[1]+n[1],z+t[2]+n[2]],b=[x+t[0],y+t[1],z+t[2]];let g;
+  if(a[2]>=0&&inb(a[0],a[1])&&solid(...a))g=kOf(a,[-t[0],-t[1],-t[2]]);
+  else if(b[2]>=0&&inb(b[0],b[1])&&solid(...b))g=kOf(b,n);
+  else g=kOf([x,y,z],t);
+  if(g in IDX)f.adj.push(IDX[g]);
+ }}
+const top=(x,y)=>IDX[kOf([x,y,H[y][x]],[0,0,1])];
+const kind=i=>{const f=F[i];return f.n[2]===1?(f.v[2]===0?'floor':'roof'):'wall'};
+
+// ===== 配置 =====
+const START=0;
+const ROOF=new Set([68,72,80,81]);               // AGIタワーの屋上(挑戦に成功した時だけ行ける)
+const CHAL=new Set([64,65,66,67,69,70,71,79]);   // 塔の壁 = 挑戦マス
+const FIRE=21,CRASH=73;
+const LINK={5:63,63:5,46:12,12:46};              // 昇降口(5⇔63)とゲート(46⇔12)
+const CHEST_SPOTS=[29,40,54,9,77,35,47,17];       // 先頭から 2体:4 / 3体:6 / 4体:8 か所を使う
+// 通常イベント(1体のAIにつき1回。本体と子分で共有)
+const EV={
+ 2:{c:'plus',n:'オープンデータ公開',t:'ベンチマーク+8、フォロワー+5万人',f:p=>{add(p,'bm',8);add(p,'fl',5)}},
+ 15:{c:'plus',n:'バズった投稿',t:'フォロワー+15万人',f:p=>add(p,'fl',15)},
+ 24:{c:'plus',n:'論文を読む',t:'ベンチマーク+12',f:p=>add(p,'bm',12)},
+ 38:{c:'plus',n:'企業案件',t:'資金+15',f:p=>add(p,'money',15)},
+ 43:{c:'plus',n:'学会発表',t:'条件: ベンチマーク20以上ならフォロワー+20万人・資金+10。足りなければベンチマーク+6',cond:p=>p.bm>=20,f:p=>{if(p.bm>=20){add(p,'fl',20);add(p,'money',10)}else add(p,'bm',6)}},
+ 60:{c:'plus',n:'スポンサー契約',t:'条件: フォロワー30万人以上なら資金+25。足りなければ資金+8',cond:p=>p.fl>=30,f:p=>add(p,'money',p.fl>=30?25:8)},
+ 50:{c:'plus',n:'ユーザーの感謝',t:'フォロワー+10万人、ベンチマーク+5',f:p=>{add(p,'fl',10);add(p,'bm',5)}},
+ 13:{c:'minus',n:'誤情報で炎上',t:'フォロワー−10万人',f:p=>add(p,'fl',-10)},
+ 19:{c:'minus',n:'電気代の請求',t:'資金−12',f:p=>add(p,'money',-12)},
+ 33:{c:'minus',n:'ハルシネーション',t:'次の移動は、手持ちでいちばん小さいダイスしか使えない',f:p=>{p.fx.small=true}},
+ 48:{c:'minus',n:'仕様変更',t:'条件: ベンチマーク20以上なら−10、足りなければ−4',cond:p=>p.bm>=20,f:p=>add(p,'bm',p.bm>=20?-10:-4)},
+ 58:{c:'minus',n:'回線混雑',t:'次の移動は出目が2減る(0以下ならその場)',f:p=>{p.fx.slow=true}},
+ 11:{c:'dice',n:'四面ダイスの配布',t:'四面ダイスを1個もらう',die:'d4'},
+ 30:{c:'dice',n:'八面ダイスの配布',t:'八面ダイスを1個もらう',die:'d8'},
+ 76:{c:'dice',n:'八面ダイスの配布',t:'八面ダイスを1個もらう',die:'d8'},
+ 26:{c:'special',n:'並列処理',t:'「並列処理券」を1枚もらう。好きな移動で、ダイスを2個振って合計の数だけ動ける',f:p=>{p.parallel++}},
+ 34:{c:'special',n:'有料の学習施設',t:'何度でも使える。止まるたびに資金10を払ってベンチマーク+8にできる',repeat:true},
+ 52:{c:'special',n:'株主総会',t:'暫定総合1位のAIから資金10ずつ受け取る。自分が単独1位なら、ほかの稼働中のAIに5ずつ配る',f:p=>shareholders(p)},
+};
+const CHEST_SET={ // 参加人数別の中身
+ 2:['d12','minion','redund','fw'],
+ 3:['d10','d12','minion','redund','fw','prio'],
+ 4:['d10','d12','d12','minion','minion','redund','fw','prio']};
+const ITEM={d10:{k:'dice',n:'十面ダイス'},d12:{k:'dice',n:'十二面ダイス'},minion:{k:'minion',n:'自律子分'},
+ redund:{k:'ability',n:'冗長化'},fw:{k:'ability',n:'ファイアウォール(3回分)'},prio:{k:'ability',n:'優先アクセス'}};
+const CHEST_KIND={dice:'ダイス',minion:'子分',ability:'能力'};
+const isLinkSq=i=>LINK[i]!==undefined;
+const isBlankSq=i=>!EV[i]&&!isLinkSq(i)&&i!==FIRE&&i!==CRASH&&!ROOF.has(i)&&!CHAL.has(i)&&i!==START&&!CHEST_SPOTS.includes(i);
+
+// ===== ダイス =====
+const DICE={d4:{n:'四面',lo:1,hi:4,f:4},d6:{n:'六面',lo:1,hi:6,f:6},d8:{n:'八面',lo:1,hi:8,f:8},d10:{n:'十面',lo:0,hi:9,f:10},d12:{n:'十二面',lo:1,hi:12,f:12}};
+const DORD=['d4','d6','d8','d10','d12'];
+const rollDie=k=>{const d=DICE[k];return d.lo+Math.floor(Math.random()*(d.hi-d.lo+1))};
+function probs(keys){let o={0:1};for(const k of keys){const d=DICE[k],q=1/(d.hi-d.lo+1),n={};for(const s in o)for(let r=d.lo;r<=d.hi;r++)n[+s+r]=(n[+s+r]||0)+o[s]*q;o=n}return o}
+const pTower=(a,b)=>{const pb=probs([a,b]);let s=0;for(const v in pb)if(+v>=13)s+=pb[v];return s};
+
+// ===== 距離 =====
+const STATIC=[];
+function bfsRaw(s,blocked){const d=new Array(N).fill(-1),par=new Array(N).fill(-1);d[s]=0;const q=[s];
+ for(let h=0;h<q.length;h++){const u=q[h];for(const w of F[u].adj)if(d[w]<0&&!blocked.has(w)){d[w]=d[u]+1;par[w]=u;q.push(w)}}return{d,par}}
+for(let i=0;i<N;i++)STATIC.push(bfsRaw(i,ROOF).d);
+const towerDist=i=>{let m=99;for(const c of CHAL){const v=STATIC[i][c];if(v>=0&&v<m)m=v}return CHAL.has(i)?0:m};
+
+// ===== ルール本体 =====
+const COLORS=['#ff5a3c','#2f7bff','#18a058','#a35cff'];
+const TYPES={go:'進みたがり',stat:'ステータス上げたがり',follow:'追従したがり',quit:'サ終したがり'};
+const TYPE_MARK={go:'進',stat:'育',follow:'追',quit:'引',bal:'自'};
+const MAX_ROUND=15,START_MONEY=30,SEAT_BONUS=5,END_ROUND=6,BYPASS=10,TRAIN_COST=10,FW_CHARGES=3;
+const STATUS_NAME={run:'稼働中',agi:'AGI到達',enman:'円満サ終',forced:'強制サ終',expire:'期限満了'};
+let G=null,autoAll=false;
+const isAuto=p=>p.cpu||autoAll;
+const esc=s=>String(s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const pick=a=>a[Math.floor(Math.random()*a.length)];
+function shuffle(a){for(let i=a.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[a[i],a[j]]=[a[j],a[i]]}return a}
+function add(p,k,v){p[k]=Math.max(0,p[k]+v)}
+const tier=p=>Math.min(5,1+Math.floor(p.fl/15));
+const running=()=>G.players.filter(p=>p.status==='run');
+const cur=()=>G.players[G.cur];
+const pname=(p,m)=>m?p.name+'の子分':p.name;
+const dieById=(p,id)=>p.dice.find(d=>d.id===id);
+let DIE_ID=1;
+const mkDie=k=>({k,id:DIE_ID++});
+const sortDice=p=>p.dice.sort((a,b)=>DORD.indexOf(a.k)-DORD.indexOf(b.k));
+function log(s){G.log.push(`${G.round}周 ${s}`);if(G.log.length>200)G.log.shift()}
+
+function newState(cfg){
+ const n=cfg.players.length;
+ const players=cfg.players.map((q,i)=>({id:i,name:q.name,cpu:q.cpu,
+  type:q.cpu?(!q.type||q.type==='rand'?pick(Object.keys(TYPES)):q.type):'bal',typeSet:q.cpu?(q.type||'rand'):'',
+  col:COLORS[i],pos:START,dice:[mkDie('d6')],bm:0,fl:0,money:START_MONEY+SEAT_BONUS*i,status:'run',end:null,
+  used:new Set(),minion:null,fw:0,prio:false,fx:{},parallel:0,tries:0}));
+ const spots=CHEST_SPOTS.slice(0,2*n),items=shuffle(CHEST_SET[n].slice()),chests={};
+ spots.forEach((s,i)=>chests[s]={item:items[i],open:false});
+ return{id:Math.random(),n,players,cur:0,round:1,fw:[],fwVer:0,redund:false,chests,agiCount:0,endSeq:0,over:false,result:null,log:[]};
+}
+
+// ----- 距離(妨害で通れないマスを除いて毎回計算) -----
+function blockedSet(ign){const s=new Set(ROOF);if(!ign)for(const f of G.fw)s.add(f.sq);return s}
+const _bc=new Map();
+function bfs(src,ign){const k=src+'|'+(ign?1:0)+'|'+G.fwVer+'|'+G.id;let r=_bc.get(k);if(!r){if(_bc.size>500)_bc.clear();r=bfsRaw(src,blockedSet(ign));_bc.set(k,r)}return r}
+function pathTo(a,b,ign){const {par}=bfs(a,ign);const p=[b];while(p[0]!==a&&p.length<60)p.unshift(par[p[0]]);return p}
+const isFw=sq=>G.fw.some(f=>f.sq===sq);
+function canStop(sq,p,minion){
+ if(ROOF.has(sq)||isFw(sq))return false;
+ if(minion&&(sq===FIRE||sq===CRASH))return false;
+ if(sq===CRASH&&!crashEligible(p))return false;
+ return true}
+function ring(src,r,p,minion,ign){if(r<=0)return[];const d=bfs(src,ign).d,o=[];for(let j=0;j<N;j++)if(d[j]===r&&canStop(j,p,minion))o.push(j);return o}
+const posOf=(p,minion)=>minion?p.minion.pos:p.pos;
+
+// ----- 順位 -----
+function goalKey(p){if(p.status==='agi')return[0,p.end.order];if(p.status==='enman')return[1,p.end.dist];if(p.status==='forced')return[3,-p.end.seq];return[2,towerDist(p.pos)]}
+const CATS={goal:'ゴール着順',bm:'ベンチマーク',fl:'フォロワー数',money:'資金'};
+function standings(){const P=G.players,n=P.length,res={};
+ const val={goal:goalKey,bm:p=>p.bm,fl:p=>p.fl,money:p=>p.money};
+ const better=(c,a,b)=>c==='goal'?(a[0]<b[0]||(a[0]===b[0]&&a[1]<b[1])):a>b;
+ P.forEach(p=>res[p.id]={rank:{},pts:{},total:0});
+ for(const c in val){const v=P.map(val[c]);P.forEach((p,i)=>{let r=1;P.forEach((q,j)=>{if(j!==i&&better(c,v[j],v[i]))r++});res[p.id].rank[c]=r;res[p.id].pts[c]=n-r+1;res[p.id].total+=n-r+1})}
+ P.forEach(p=>{let r=1;P.forEach(q=>{if(res[q.id].total>res[p.id].total)r++});res[p.id].trank=r});
+ return res}
+function crashEligible(p){if(!p||p.status!=='run')return false;const R=running();if(R.length<2)return false;
+ const st=standings(),sc=R.map(q=>st[q.id].total),mn=Math.min(...sc),mx=Math.max(...sc);
+ return mn!==mx&&st[p.id].total===mn}
+
+// ----- 判断の受け渡し(CPUとおまかせはAI、人間は画面) -----
+async function decide(kind,p,data){if(isAuto(p)){await IO.think(p,kind,data);return AI[kind](p,data)}return IO.ask(kind,p,data)}
+
+// ----- 手番 -----
+async function runTurn(){
+ const p=cur();
+ if(G.fw.some(f=>f.owner===p.id)){G.fw=G.fw.filter(f=>f.owner!==p.id);G.fwVer++}
+ if(p.minion)p.minion.ready=true;
+ const inc=tier(p);p.money+=inc;
+ const fx=p.fx;p.fx={};
+ await IO.turnStart(p,inc);
+ const used=new Set();let fwDone=false,act;
+ for(;;){act=await decide('turn',p,{fx,fwDone});
+  if(act.t==='fw'&&!fwDone&&p.fw>0&&fwLegal(act.sq)){placeFw(p,act.sq);fwDone=true;await IO.say(`${p.name}がファイアウォールを置いた(次の${p.name}の番まで通れない)`,1600);continue}
+  if(act.t==='fw'){fwDone=true;continue}
+  break}
+ if(act.t==='tower')await doTower(p,act.pair,used);
+ else if(act.t==='end')await doEnd(p,act.die,used);
+ else await doMove(p,act,fx,used);
+ if(G.over)return;
+ if(p.status==='run'&&p.minion&&p.minion.ready)await minionPhase(p,used);
+ if(G.over)return;
+ advance();
+}
+async function doMove(p,act,fx,used){
+ let ids=act.two&&p.parallel>0?act.two:[act.die];
+ if(act.two&&p.parallel>0)p.parallel--;
+ ids=ids.filter(id=>dieById(p,id));if(!ids.length)ids=[p.dice[0].id];
+ ids.forEach(id=>used.add(id));
+ const keys=ids.map(id=>dieById(p,id).k),vals=keys.map(rollDie);let v=vals.reduce((a,b)=>a+b,0),txt=keys.length>1?vals.join('+'):''+v;
+ if(fx.slow){v=Math.max(0,v-2);txt+=' −2'}
+ await IO.rolled(p,false,keys,v,txt);
+ log(`${p.name}: ${keys.map(k=>DICE[k].n).join('+')}で${v}`);
+ await moveStep(p,false,v,keys.length===1&&keys[0]==='d10'&&vals[0]===0);
+}
+async function moveStep(p,minion,v,think){
+ const pos=posOf(p,minion),who=pname(p,minion);
+ if(v<=0){await IO.say(think?`${who}は熟考してその場にとどまった`:`${who}はその場にとどまった`);return}
+ let ign=p.prio,cands=ring(pos,v,p,minion,ign);
+ let alt=!ign&&G.fw.length?ring(pos,v,p,minion,true):[];
+ let canBypass=p.money>=BYPASS&&alt.some(x=>!cands.includes(x));
+ let dest;
+ for(;;){const r=await decide(minion?'mdest':'dest',p,{cands,v,canBypass,alt,minion,ign});
+  if(r==='bypass'&&canBypass){add(p,'money',-BYPASS);ign=true;cands=alt;canBypass=false;await IO.say(`${who}は資金${BYPASS}を払って妨害を突破する`,1400);log(`${who}が妨害を突破`);continue}
+  if(cands.includes(r)){dest=r;break}
+  await IO.say(cands.length?`${who}はその場で待った`:`${who}は行き先がなく、その場で待った`);return}
+ const path=pathTo(pos,dest,ign);
+ await IO.walk(p,minion,path);
+ if(minion)p.minion.pos=dest;else p.pos=dest;
+ await land(p,minion,dest);
+}
+async function land(p,minion,sq){
+ const who=pname(p,minion);
+ if(isLinkSq(sq)){const to=LINK[sq];await IO.say(sq===5||sq===63?`${who}は昇降口で${sq===5?'二階へ上がる':'床へ下りる'}`:`${who}はゲートを通ってワープ`,1300);await IO.jump(p,minion,sq,to);if(minion)p.minion.pos=to;else p.pos=to;return}
+ const ch=G.chests[sq];
+ if(ch&&!ch.open){await openChest(p,minion,sq,ch);return}
+ if(sq===FIRE&&!minion){await fire(p);return}
+ if(sq===CRASH&&!minion){await crash(p);return}
+ const e=EV[sq];
+ if(e){
+  if(e.repeat){if(p.money<TRAIN_COST){await IO.say(`${e.n}: 資金が足りず使えなかった`);return}
+   const ok=await decide('train',p,{});if(ok){add(p,'money',-TRAIN_COST);add(p,'bm',8);log(`${who}: ${e.n}でベンチマーク+8(資金−10)`);await IO.say(`${who}: ${e.n}でベンチマーク+8(資金−${TRAIN_COST})`)}else await IO.say(`${who}は${e.n}を素通りした`);return}
+  if(p.used.has(sq)){await IO.say(`${e.n}は${p.name}がもう発動済み`);return}
+  if(e.die){await IO.event(p,minion,sq,e);const r=await gainDie(p,e.die);if(r!=='kind')p.used.add(sq);return}
+  p.used.add(sq);e.f(p,minion);log(`${who}: ${e.n}(${e.t})`);await IO.event(p,minion,sq,e);return}
+ if(CHAL.has(sq)&&!minion)await IO.say(`${who}はAGIタワーの挑戦マスに着いた。次の番から挑戦できる`,1800);
+}
+async function gainDie(p,k){
+ if(p.dice.filter(d=>d.k===k).length>=2){await IO.say(`${p.name}は${DICE[k].n}を2個持っているので受け取れなかった`);return'kind'}
+ const nd=mkDie(k);p.dice.push(nd);sortDice(p);log(`${p.name}が${DICE[k].n}ダイスを手に入れた`);
+ await IO.say(`${p.name}が${DICE[k].n}ダイスを手に入れた`);
+ if(p.dice.length>4){let id=await decide('discard',p,{});if(!dieById(p,id))id=p.dice[0].id;const g=dieById(p,id);p.dice=p.dice.filter(d=>d.id!==id);log(`${p.name}は${DICE[g.k].n}を捨てた`);await IO.say(`${p.name}は${DICE[g.k].n}を捨てた`)}
+ return'ok'}
+async function openChest(p,minion,sq,ch){
+ ch.open=true;ch.by=p.id;const it=ch.item,who=pname(p,minion);
+ const name=DICE[it]?DICE[it].n+'ダイス':ITEM[it].n;
+ log(`${who}が${ch.memento?ch.from+'の形見の':''}宝箱を開けた: ${name}`);
+ await IO.chest(p,minion,sq,ch,name);
+ if(DICE[it]){await gainDie(p,it);return}
+ if(it==='minion'){if(p.minion){log(`2体目の子分は解雇された`);await IO.say(`${p.name}は子分をもう持っているので、2体目は解雇されて消えた`,2000)}
+  else{p.minion={pos:posOf(p,minion),ready:false};await IO.say(`${p.name}の子分が加わった。次の番から動ける`,2000)}return}
+ if(it==='redund'){const c=await decide('redund',p,{});if(c==='install'){G.redund=true;log(`${p.name}が冗長化を設置した`);await IO.say(`${p.name}が冗長化を設置した。鯖落ちを1回止める`,2000)}else{log(`${p.name}が冗長化を破棄した`);await IO.say(`${p.name}が冗長化を破棄した`,1800)}return}
+ if(it==='fw'){p.fw+=FW_CHARGES;await IO.say(`${p.name}がファイアウォールを手に入れた(${FW_CHARGES}回分)`,1800);return}
+ if(it==='prio'){p.prio=true;G.fwVer++;await IO.say(`${p.name}が優先アクセスを手に入れた。妨害を無料で通り抜けられる`,2000);return}
+}
+async function fire(p){
+ await IO.big(p,'大炎上でサ終待ったなし!',`<p>${esc(p.name)}は地下へ落ちました。手持ちのダイスを1個選んで振り、<b>最大の目</b>が出れば面数×3のフォロワーとベンチマークを得て復活。それ以外は強制サ終です。</p>`);
+ await survive(p,true,'大炎上');
+}
+async function survive(p,bonus,why){
+ let id=await decide('fireDie',p,{bonus});if(!dieById(p,id))id=p.dice[0].id;const d=dieById(p,id),v=rollDie(d.k);
+ await IO.rolled(p,false,[d.k],v,''+v);
+ if(v===DICE[d.k].hi){if(bonus){const b=DICE[d.k].f*3;add(p,'fl',b);add(p,'bm',b);log(`${p.name}が${why}から復活(+${b})`);await IO.big(p,'復活!',`<p class="big">${v}</p><p>${esc(p.name)}は復活しました。フォロワー+${b}万人、ベンチマーク+${b}。</p>`)}
+  else{log(`${p.name}が鯖落ちを生き残った`);await IO.big(p,'生き残った!',`<p class="big">${v}</p><p>${esc(p.name)}は生き残りました(ボーナスはありません)。</p>`)}}
+ else await forcedEnd(p,why,v);
+}
+async function crash(p){
+ if(G.redund){G.redund=false;log(`冗長化が${p.name}の鯖落ちを止めた`);
+  await IO.big(p,'冗長化が鯖落ちを止めた',`<p>${esc(p.name)}は鯖落ちを起こしましたが、冗長化が切り替わりました。冗長化はこれで消えます。</p><p>${esc(p.name)}は大炎上と同じ判定を受けます。最大の目なら生き残り(ボーナスなし)、それ以外は強制サ終です。</p>`);
+  await survive(p,false,'鯖落ち');return}
+ G.over=true;G.result='crash';G.crasher=p.id;log(`${p.name}が鯖落ちを起こした`);await IO.crash(p);
+}
+function dropMemento(p){
+ if(!p.dice.length)return;const big=p.dice.reduce((a,b)=>DICE[b.k].f>=DICE[a.k].f?b:a);
+ const ok=j=>!EV[j]&&!isLinkSq(j)&&j!==FIRE&&j!==CRASH&&!ROOF.has(j)&&!(G.chests[j]&&!G.chests[j].open)&&!isFw(j);
+ let s=p.pos;if(!ok(s)){const c=[...Array(N).keys()].filter(ok).sort((a,b)=>STATIC[p.pos][a]-STATIC[p.pos][b]);s=c[0]}
+ if(s===undefined)return;G.chests[s]={item:big.k,open:false,memento:true,from:p.name};log(`${p.name}の形見の宝箱(${DICE[big.k].n})が出た`);return s}
+async function forcedEnd(p,why,v){
+ p.status='forced';p.fl=Math.floor(p.fl/2);p.end={seq:++G.endSeq,why};const m=p.minion;p.minion=null;const s=dropMemento(p);
+ log(`${p.name}が強制サ終(${why})`);
+ await IO.big(p,'強制サ終',`${v!==undefined?`<p class="big">${v}</p>`:''}<p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は${esc(why)}により、サービスを終了しました。フォロワーは半分になりました。ご利用ありがとうございました。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`);
+}
+async function doEnd(p,id,used){
+ if(G.round<END_ROUND||!dieById(p,id)){await IO.say('まだサ終宣言はできません');return}
+ used.add(id);const d=dieById(p,id),v=rollDie(d.k),t=tier(p);
+ await IO.rolled(p,false,[d.k],v,''+v);
+ if(v<=t){p.status='enman';p.end={dist:towerDist(p.pos),seq:++G.endSeq};p.minion=null;const s=dropMemento(p);log(`${p.name}が円満サ終`);
+  await IO.big(p,'円満サ終',`<p class="big">${v} ≦ ${t}</p><p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は多くのユーザーに見送られ、惜しまれつつサービスを終了しました。これまでのご愛顧に感謝いたします。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`)}
+ else{log(`${p.name}のサ終宣言は失敗(${v}>${t})`);await IO.say(`${p.name}のサ終宣言: ${v}はフォロワー段階${t}より大きい。ユーザーに引き止められた`,2200)}
+}
+async function doTower(p,pair,used){
+ const ds=(pair||[]).map(id=>dieById(p,id)).filter(Boolean);
+ if(ds.length!==2||!CHAL.has(p.pos)||ds[0].id===ds[1].id){await IO.say('挑戦できません');return}
+ ds.forEach(d=>used.add(d.id));const vs=ds.map(d=>rollDie(d.k)),s=vs[0]+vs[1];p.tries++;
+ await IO.rolled(p,false,ds.map(d=>d.k),s,vs.join('+'));
+ if(s>=13){p.status='agi';p.end={order:++G.agiCount};p.minion=null;
+  const roof=[...ROOF].find(r=>!G.players.some(q=>q!==p&&q.status==='agi'&&q.pos===r))??68;
+  await IO.jump(p,false,p.pos,roof);p.pos=roof;log(`${p.name}がAGIに到達(${p.end.order}番目)`);
+  await IO.big(p,'AGIへの道へ!',`<p class="big">${s}</p><p><b>サービス終了のお知らせ</b><br>${esc(p.name)}はAGIへ到達し、新しい世界へ旅立ちました(${p.end.order}番目)。持ち物ごと旅立ったので形見は残りません。</p>`)}
+ else{log(`${p.name}のAGI挑戦は失敗(${s})`);await IO.say(`${p.name}のAGI挑戦: 合計${s}。13に届かなかった`,2000)}
+}
+async function minionPhase(p,used){
+ const avail=p.dice.filter(d=>!used.has(d.id));
+ const act=await decide('minion',p,{avail});
+ if(!act||act.t!=='move'){await IO.say(`${p.name}の子分は待機`,900);return}
+ const d=dieById(p,act.die);if(!d||used.has(d.id))return;const cost=DICE[d.k].f;if(p.money<cost){await IO.say('資金が足りず子分は待機');return}
+ add(p,'money',-cost);const v=rollDie(d.k);
+ await IO.rolled(p,true,[d.k],v,''+v);log(`${p.name}の子分: ${DICE[d.k].n}で${v}(資金−${cost})`);
+ await moveStep(p,true,v,d.k==='d10'&&v===0);
+}
+function shareholders(p){
+ const R=running(),st=standings(),mx=Math.max(...R.map(q=>st[q.id].total)),L=R.filter(q=>st[q.id].total===mx);
+ if(L.length===1&&L[0]===p){for(const q of R)if(q!==p){const g=Math.min(5,p.money);add(p,'money',-g);add(q,'money',g)}}
+ else for(const q of L)if(q!==p){const g=Math.min(10,q.money);add(q,'money',-g);add(p,'money',g)}}
+// ----- 妨害 -----
+function fwLegal(sq){
+ if(ROOF.has(sq)||isFw(sq))return false;
+ for(const q of running()){if(q.pos===sq||(q.minion&&q.minion.pos===sq))return false}
+ const bl=blockedSet(false);bl.add(sq);
+ for(const q of running())for(const s of [q.pos,q.minion&&q.minion.pos]){if(s==null||CHAL.has(s))continue;const d=bfsRaw(s,bl).d;if(![...CHAL].some(c=>d[c]>0&&!bl.has(c)))return false}
+ return true}
+function placeFw(p,sq){G.fw.push({sq,owner:p.id});p.fw--;G.fwVer++;log(`${p.name}がファイアウォールを置いた`)}
+// ----- 手番の交代・終了 -----
+function advance(){
+ if(!running().length){G.over=true;G.result='normal';return}
+ let n=G.cur;
+ for(let k=0;k<20;k++){n=(n+1)%G.players.length;if(n===0){G.round++;if(G.round>MAX_ROUND){expireAll();return}}if(G.players[n].status==='run'){G.cur=n;return}}
+ G.over=true;G.result='normal'}
+function expireAll(){G.round=MAX_ROUND;for(const p of running()){p.status='expire';p.end={dist:towerDist(p.pos)};p.minion=null}log('サービス期限(15周)が満了');G.over=true;G.result='normal';G.expired=true}
+async function playGame(){const gid=G.id;await IO.render();while(!G.over){await runTurn();if(!G||G.id!==gid)return;await IO.render()}if(G.id===gid)await IO.results()}
+
+// ===== CPUの思考(次の1手だけ考える) =====
+// go=進みたがり stat=ステータス上げたがり follow=追従したがり quit=サ終したがり bal=人間のおまかせ
+function bestPair(p){let b={prob:0,pair:null};const ds=p.dice;
+ for(let i=0;i<ds.length;i++)for(let j=i+1;j<ds.length;j++){const pr=pTower(ds[i].k,ds[j].k);if(pr>b.prob)b={prob:pr,pair:[ds[i].id,ds[j].id]}}return b}
+function endChoice(p){const t=tier(p);let b={id:p.dice[0].id,prob:0};for(const d of p.dice){const D=DICE[d.k];const pr=Math.max(0,Math.min(D.hi,t)-D.lo+1)/(D.hi-D.lo+1);if(pr>b.prob)b={id:d.id,prob:pr}}return b}
+function followTarget(p){const st=standings();const R=running().filter(q=>q!==p);if(!R.length)return null;
+ const hum=R.filter(q=>!q.cpu);const L=hum.length?hum:R;return L.reduce((a,b)=>st[b.id].total>st[a.id].total?b:a)}
+function wantsCrash(p){if(!crashEligible(p))return false;const st=standings();const mx=Math.max(...G.players.map(q=>st[q.id].total));
+ const th=({quit:2,follow:3,stat:4,go:5,bal:4}[p.type]||4)*G.n/2;return mx-st[p.id].total>=th&&G.round>=5}
+function goodies(p,minion){const o=[];
+ for(const s in G.chests){const c=G.chests[s];if(!c.open&&!isFw(+s))o.push(+s)}
+ for(const s in EV){const e=EV[s],i=+s;if(p.used.has(i)||isFw(i))continue;if(e.c==='plus'||(e.c==='dice'&&p.dice.filter(d=>d.k===e.die).length<2))o.push(i)}
+ return o}
+function sqVal(p,sq,minion,ctx){
+ const t=p.type;let v=0;const ch=G.chests[sq];
+ if(ch&&!ch.open){const k=DICE[ch.item]?'dice':ITEM[ch.item].k;let b=k==='dice'?9:k==='minion'?(p.minion?4:8):6;if(t==='stat')b*=1.4;if(t==='quit')b*=.6;if(t==='follow'&&ctx.tg&&STATIC[sq][ctx.tg.pos]<=4)b*=1.4;v+=b}
+ else if(sq===FIRE)v-=minion?99:(t==='quit'?9:14);
+ else if(sq===CRASH)v+=ctx.crash?80:-99;
+ else if(EV[sq]){const e=EV[sq];
+  if(e.repeat)v+=p.money>=25&&(t==='stat'||t==='bal')?3:0;
+  else if(!p.used.has(sq)){
+   if(e.c==='plus')v+=t==='stat'?12:t==='quit'?7:6;
+   else if(e.c==='minus')v-=t==='stat'?8:5;
+   else if(e.c==='dice'){const can=p.dice.filter(d=>d.k===e.die).length<2&&!(e.die==='d4'&&p.dice.length>=4);v+=can?(ctx.ready?4:12)*(t==='go'?1.4:1):0}
+   else if(e.c==='special')v+=sq===26?4:3}}
+ const land=isLinkSq(sq)?LINK[sq]:sq;
+ if(!minion){
+  if(CHAL.has(land)&&ctx.ready)v+=t==='go'?25:(G.round>=9||t==='bal')?14:5;
+  if(ctx.ready){const w=t==='go'?1.6:t==='quit'?.3:G.round>=9?1.2:.6;v-=w*towerDist(land)}
+  if(ctx.gd.length){let m=99;for(const g of ctx.gd)if(g!==land)m=Math.min(m,STATIC[land][g]);if(m<99)v-=(ctx.ready?.3:.6)*m}
+  if(t==='follow'&&ctx.tg)v-=1.0*STATIC[land][ctx.tg.pos];
+  if(ctx.crash)v-=1.5*STATIC[land][CRASH];
+ }else if(ctx.gd.length){let m=99;for(const g of ctx.gd)if(g!==land)m=Math.min(m,STATIC[land][g]);if(m<99)v-=.5*m}
+ return v}
+function mkCtx(p,minion){return{ready:bestPair(p).prob>0,gd:goodies(p,minion),tg:p.type==='follow'?followTarget(p):null,crash:!minion&&wantsCrash(p)}}
+function bestOf(p,cands,minion,ctx){let b=null,bv=-1e9;for(const c of cands){const v=sqVal(p,c,minion,ctx)+Math.random()*.4;if(v>bv){bv=v;b=c}}return{sq:b,v:bv}}
+function expectMove(p,keys,minion,ctx,slow){
+ const pb=probs(keys),pos=posOf(p,minion),stay=sqVal(p,pos,minion,ctx)-1;let e=0;
+ for(const r in pb){let v=+r;if(slow)v=Math.max(0,v-2);const c=ring(pos,v,p,minion,p.prio);e+=pb[r]*(c.length?Math.max(stay,bestOf(p,c,minion,ctx).v):stay)}return e}
+function fwChoice(p){
+ if((p.type==='quit'||p.type==='stat')&&Math.random()<.6)return-1;
+ const R=running().filter(q=>q!==p);if(!R.length)return-1;
+ let tg=p.type==='follow'?followTarget(p):null;
+ if(!tg){const st=standings();tg=R.reduce((a,b)=>(st[b.id].total-towerDist(b.pos)*.3)>(st[a.id].total-towerDist(a.pos)*.3)?b:a)}
+ if(CHAL.has(tg.pos)||tg.prio)return-1;
+ const base=blockedSet(false),d0=bfsRaw(tg.pos,base).d,cd=s=>{let m=99;for(const c of CHAL)if(s[c]>=0&&s[c]<m)m=s[c];return m};
+ const b0=cd(d0);if(b0>9&&p.type!=='follow')return-1;
+ let best=-1,bg=1;for(let j=0;j<N;j++){if(d0[j]<1||d0[j]>7||!fwLegal(j))continue;const bl=new Set(base);bl.add(j);const g=cd(bfsRaw(tg.pos,bl).d)-b0+(G.chests[j]&&!G.chests[j].open?1:0)+(j===CRASH&&crashEligible(tg)?3:0);if(g>bg){bg=g;best=j}}
+ return best}
+const AI={
+ turn(p,{fx,fwDone}){
+  if(!fwDone&&p.fw>0){const s=fwChoice(p);if(s>=0)return{t:'fw',sq:s}}
+  const t=p.type,bp=bestPair(p);
+  if(CHAL.has(p.pos)&&bp.prob>0){let go=t==='go'||t==='bal'||bp.prob>=.3||G.round>=10;if(t==='follow'){const tg=followTarget(p);if(!tg||tg.status!=='run'||G.round>=8)go=true}if(t==='quit'&&bp.prob<.4&&G.round<12)go=false;if(go)return{t:'tower',pair:bp.pair}}
+  if(G.round>=END_ROUND){const e=endChoice(p);let w=false;
+   if(t==='quit')w=e.prob>=.5||G.round>=10;
+   else if(bp.prob===0&&G.round>=12)w=e.prob>=.34;
+   else if(G.round>=14&&!CHAL.has(p.pos))w=e.prob>=.5;
+   if(w&&!wantsCrash(p))return{t:'end',die:e.id}}
+  const ctx=mkCtx(p,false);let ds=p.dice;
+  if(fx.small){const mn=Math.min(...ds.map(d=>DICE[d.k].f));ds=ds.filter(d=>DICE[d.k].f===mn)}
+  let best={t:'move',die:ds[0].id},bv=-1e9,seen={};
+  for(const d of ds){if(seen[d.k])continue;seen[d.k]=1;const v=expectMove(p,[d.k],false,ctx,fx.slow);if(v>bv){bv=v;best={t:'move',die:d.id}}}
+  if(p.parallel>0&&p.dice.length>=2&&!fx.small){for(let i=0;i<p.dice.length;i++)for(let j=i+1;j<p.dice.length;j++){const v=expectMove(p,[p.dice[i].k,p.dice[j].k],false,ctx,fx.slow)-1;if(v>bv){bv=v;best={t:'move',two:[p.dice[i].id,p.dice[j].id]}}}}
+  return best},
+ dest(p,{cands,canBypass,alt,minion}){const ctx=mkCtx(p,minion);const a=cands.length?bestOf(p,cands,minion,ctx):{sq:null,v:-1e9};
+  if(canBypass){const b=bestOf(p,alt,minion,ctx);if(b.v>a.v+6||(a.sq===null&&b.v>sqVal(p,posOf(p,minion),minion,ctx)+3))return'bypass'}
+  return a.sq===null?'stay':a.sq},
+ mdest(p,d){return AI.dest(p,d)},
+ minion(p,{avail}){const t=p.type;if(t==='quit')return{t:'wait'};
+  const k={stat:.25,bal:.45,follow:.45,go:.7}[t]||.5,ctx=mkCtx(p,true),stay=sqVal(p,p.minion.pos,true,ctx);let best={t:'wait'},bv=0,seen={};
+  for(const d of avail){const c=DICE[d.k].f;if(seen[d.k]||p.money<c)continue;seen[d.k]=1;if(t!=='stat'&&p.money-c<8)continue;const v=expectMove(p,[d.k],true,ctx,false)-stay-k*c;if(v>bv){bv=v;best={t:'move',die:d.id}}}
+  return best},
+ discard(p){let best=null,bv=-1;for(const d of p.dice){const rest={dice:p.dice.filter(x=>x!==d)};const v=bestPair(rest).prob*100-DICE[d.k].f*.1;if(v>bv){bv=v;best=d.id}}return best},
+ redund(p){return crashEligible(p)||(p.type==='quit'||p.type==='follow')&&wantsCrash(p)?'destroy':'install'},
+ fireDie(p){return p.dice.reduce((a,b)=>(DICE[b.k].hi-DICE[b.k].lo)<(DICE[a.k].hi-DICE[a.k].lo)?b:a).id},
+ train(p){return(p.type==='stat'||p.type==='bal')&&p.money>=25},
+};
+
+// ===== 画面 =====
+const $=s=>document.querySelector(s);
+let CFG={players:[{name:'あなた',cpu:false},{name:'CPU 2',cpu:true,type:'rand'},{name:'CPU 3',cpu:true,type:'rand'}],fast:false};
+try{const s=JSON.parse(localStorage.getItem('aij3main')||'null');if(s&&s.players&&s.players.length>=2&&s.players.length<=4)CFG=Object.assign(CFG,s)}catch(e){}
+function saveCfg(){try{localStorage.setItem('aij3main',JSON.stringify(CFG))}catch(e){}}
+let U={},showNum=false,ANIM={};
+function resetU(){U={phase:'idle',mode:'body',sel:-1,prev:null,plan:-1,cands:[],alt:[],ign:false,canBypass:false,roll:null,die:null,two:[],par:false,place:[],pending:null,fx:{},fwDone:false,avail:[],mover:null,data:null,exp:false,grid:false}}
+resetU();
+const spd=()=>CFG.fast?.45:1;
+const sleep=ms=>{const g=G&&G.id;return new Promise(r=>setTimeout(()=>{if(G&&G.id===g)r()},ms))};
+const mv=()=>U.mover||{p:cur(),minion:false};
+const mvPos=()=>{const m=mv();return m.minion&&m.p.minion?m.p.minion.pos:m.p.pos};
+const keyOf=(p,minion)=>(minion?'m':'p')+p.id;
+const CATN={plus:'プラス',minus:'マイナス',dice:'ダイス獲得',special:'特殊'};
+const TYPE_LABEL=k=>k==='rand'?'おまかせ(ランダム)':TYPES[k];
+
+// ----- 画面とのやり取り -----
+const IO={
+ async turnStart(p,inc){resetU();setInfo('','');U.mover={p,minion:false};render();toast(`${p.name}の番です${inc?`(広告収益 資金+${inc})`:''}`,1500);if(isAuto(p))await sleep(450*spd())},
+ async say(msg,ms){toast(msg,ms||1700);render();await sleep(Math.min(ms||1400,1600)*(isAuto(cur())?.8:.5)*spd())},
+ async rolled(p,minion,keys,v,txt){U.phase='rolling';U.mover={p,minion};U.plan=-1;U.prev=null;U.exp=false;U.grid=false;render();
+  const lab=keys.map(k=>DICE[k].n).join('+');
+  for(let k=0;k<7;k++){showRes(keys.map(rollDie).reduce((a,b)=>a+b,0),lab,'ふっています…');await sleep(60)}
+  U.roll={v,txt,lab};showRes(v,txt===''+v?lab:txt,'');await sleep(500*spd())},
+ async walk(p,minion,path){U.phase='moving';U.cands=[];U.sel=-1;U.mover={p,minion};render();await animPath(keyOf(p,minion),path,isAuto(p))},
+ async jump(p,minion,a,b){await animLift(keyOf(p,minion),a,b);render()},
+ async event(p,minion,sq,e){toast(`${pname(p,minion)}: ${e.n}。${e.t}`,2600);render();await sleep((isAuto(p)?1500:1000)*spd())},
+ async chest(p,minion,sq,ch,name){toast(`${pname(p,minion)}が${ch.memento?esc(ch.from)+'の形見の':''}宝箱を開けた。中身は${name}`,2400);render();await sleep(1300*spd())},
+ async big(p,title,html){render();await sheet(title,html,[{l:'つづける',v:1,p:1}],isAuto(p)?2400*spd():0)},
+ async crash(p){render()},
+ async think(p,kind,data){
+  if(kind==='dest'||kind==='mdest'){U.phase='rolled';U.cands=data.cands;U.mover={p,minion:kind==='mdest'};render();await sleep(650*spd())}
+  else if(kind==='turn'||kind==='minion'){U.phase='idle';U.mode=kind==='minion'?'minion':'body';U.mover={p,minion:kind==='minion'};render();await sleep(450*spd())}
+  else await sleep(350*spd())},
+ ask(kind,p,data){return new Promise(res=>{U.pending={kind,p,data,res};openAsk(kind,p,data)})},
+ async render(){render()},
+ async results(){render();await results()}
+};
+function answer(v){const pd=U.pending;if(!pd)return;U.pending=null;U.phase='idle';pd.res(v)}
+function defaultDie(p){const ok=p.dice.filter(d=>dieOk(p,d));U.die=(ok.find(d=>d.id===U.die)||ok.find(d=>d.k==='d6')||ok[0]||p.dice[0]).id}
+function dieOk(p,d){if(U.mode==='minion')return U.avail.some(x=>x.id===d.id)&&p.money>=DICE[d.k].f;
+ if(U.fx.small){const mn=Math.min(...p.dice.map(x=>DICE[x.k].f));return DICE[d.k].f===mn}return true}
+function openAsk(kind,p,data){
+ U.data=data;
+ if(kind==='turn'){U.phase='choose';U.mode='body';U.mover={p,minion:false};U.fx=data.fx||{};U.fwDone=data.fwDone;U.par=false;U.two=[];U.prev=null;U.exp=false;U.grid=false;defaultDie(p);render();return}
+ if(kind==='minion'){U.phase='choose';U.mode='minion';U.mover={p,minion:true};U.avail=data.avail;U.par=false;U.prev=null;U.plan=-1;U.exp=false;U.grid=false;U.die=null;defaultDie(p);if(!dieOk(p,dieById(p,U.die)||{k:'d4',id:-1}))U.die=null;render();return}
+ if(kind==='dest'||kind==='mdest'){U.phase='rolled';U.mover={p,minion:kind==='mdest'};U.plan=-1;U.prev=null;U.exp=false;U.grid=false;U.cands=data.cands;U.alt=data.alt;U.ign=data.ign;U.canBypass=data.canBypass;U.sel=-1;render();return}
+ if(kind==='discard'){sheet('ダイスを1個捨てる',`<p>${esc(p.name)}のダイスは4個までです。捨てるダイスを選んでください。</p>`,p.dice.map(d=>({l:`${DICE[d.k].n}(${DICE[d.k].lo}〜${DICE[d.k].hi})を捨てる`,v:d.id})),0,true).then(answer);return}
+ if(kind==='redund'){sheet('冗長化をどうする?',`<p>冗長化(バックアップ)を手に入れました。<b>設置</b>するとサーバー全体を鯖落ちから1回守ります。${esc(p.name)}がサ終しても残ります。<b>破棄</b>すると誰も使えなくなります。</p><p class="lbl">いま鯖落ちを起こせるのは: ${crashNames()}</p>`,[{l:'設置する',v:'install',p:1},{l:'破棄する',v:'destroy'}]).then(answer);return}
+ if(kind==='fireDie'){sheet(data.bonus?'大炎上: 振るダイスを選ぶ':'鯖落ちの判定: 振るダイスを選ぶ',`<p>最大の目が出れば${data.bonus?'復活(ボーナスは面数×3)':'生き残り'}。それ以外は強制サ終です。</p>`,p.dice.map(d=>{const D=DICE[d.k];return{l:`${D.n}: ${D.hi}が出れば成功(${Math.round(100/(D.hi-D.lo+1))}%)${data.bonus?`・ボーナス+${D.f*3}`:''}`,v:d.id}}),0,true).then(answer);return}
+ if(kind==='train'){sheet('有料の学習施設',`<p>資金${TRAIN_COST}を払ってベンチマーク+8にしますか?(いまの資金 ${p.money})</p>`,[{l:'払って学習する',v:true,p:1},{l:'やめておく',v:false}]).then(answer);return}
+}
+function crashNames(){const L=running().filter(crashEligible);return L.length?L.map(q=>esc(q.name)).join('・'):'いません'}
+
+// ----- 盤面の描画 -----
+const cv=$('#cv'),ctx=cv.getContext('2d');let VW=0,VH=0,dpr=1;
+const CAM={yaw:.55,pitch:.88,zoom:1,px:0,py:0,tyaw:null};
+const CX=W/2,CY=D/2,CZ=1;
+function isDark(){const t=document.documentElement.dataset.theme;return t?t==='dark':matchMedia('(prefers-color-scheme: dark)').matches}
+function center(i){const f=F[i];return[f.v[0]+.5+f.n[0]*.5,f.v[1]+.5+f.n[1]*.5,f.v[2]-.5+f.n[2]*.5]}
+function tangents(n){return n[2]?[[1,0,0],[0,1,0]]:(n[0]?[[0,1,0],[0,0,1]]:[[1,0,0],[0,0,1]])}
+function quad(c,n,s){const [a,b]=tangents(n);const P=[];for(const [u,v] of [[-1,-1],[1,-1],[1,1],[-1,1]])P.push([c[0]+(a[0]*u+b[0]*v)*s,c[1]+(a[1]*u+b[1]*v)*s,c[2]+(a[2]*u+b[2]*v)*s]);return P}
+const FC=F.map((f,i)=>center(i)),FQ=F.map((f,i)=>quad(FC[i],f.n,.5)),FQi=F.map((f,i)=>quad(FC[i],f.n,.36));
+const IQ=INERT.map(f=>{const c=[f.v[0]+.5+f.n[0]*.5,f.v[1]+.5+f.n[1]*.5,f.v[2]-.5];return{n:f.n,q:quad(c,f.n,.5)}});
+let P0;
+function setup(){P0={c:Math.cos(CAM.yaw),s:Math.sin(CAM.yaw),cp:Math.cos(CAM.pitch),sp:Math.sin(CAM.pitch)}}
+function pr(p,K,ox,oy){const dx=p[0]-CX,dy=p[1]-CY,dz=p[2]-CZ;const rx=dx*P0.c-dy*P0.s,ry=dx*P0.s+dy*P0.c;return[ox+rx*K,oy-(dz*P0.cp+ry*P0.sp)*K,ry*P0.cp-dz*P0.sp]}
+function vis(n){const ry=n[0]*P0.s+n[1]*P0.c;return ry*P0.cp-n[2]*P0.sp<-1e-6}
+function fitK(){let x0=1e9,x1=-1e9,y0=1e9,y1=-1e9;for(const q of FQ)for(const p of q){const r=pr(p,1,0,0);x0=Math.min(x0,r[0]);x1=Math.max(x1,r[0]);y0=Math.min(y0,r[1]);y1=Math.max(y1,r[1])}
+ return{K:Math.min((VW-64)/(x1-x0),(VH-40)/(y1-y0)),mx:(x0+x1)/2,my:(y0+y1)/2-.15}}
+function shadeCol(n,base,dark){const l=n[2]===1?1:n[1]===-1?.86:n[0]===1?.78:n[0]===-1?.9:.72;const v=base*l;
+ if(dark){const g=Math.round(30+50*v);return`rgb(${g},${g+3},${g+8})`}const g=Math.round(110+145*v);return`rgb(${g},${Math.min(255,g+2)},${Math.min(255,g+6)})`}
+function baseOf(i){const f=F[i];const h=H[f.v[1]][f.v[0]];return f.n[2]===1&&f.v[2]===0?.93:h===1?1:h===2?.88:.82}
+let VISF=[],pulse=0,lastT=0;
+function draw(t){requestAnimationFrame(draw);if(!VW||!G)return;const dt=Math.min(.05,(t-lastT)/1000||0);lastT=t;pulse=(Math.sin(t/260)+1)/2;
+ if(CAM.tyaw!==null){const d=CAM.tyaw-CAM.yaw;if(Math.abs(d)<.01){CAM.yaw=CAM.tyaw;CAM.tyaw=null}else CAM.yaw+=d*Math.min(1,dt*10)}
+ setup();const fk=fitK();const K=fk.K*CAM.zoom;const ox=VW/2-fk.mx*K+CAM.px,oy=VH/2-fk.my*K+CAM.py;
+ const dark=isDark();ctx.setTransform(dpr,0,0,dpr,0,0);ctx.clearRect(0,0,VW,VH);
+ const items=[];
+ const base=[[0,0],[W,0],[W,D],[0,D]];
+ for(let e=0;e<4;e++){const a=base[e],b=base[(e+1)%4];const n=e===0?[0,-1,0]:e===1?[1,0,0]:e===2?[0,1,0]:[-1,0,0];if(!vis(n))continue;
+  const q=[[a[0],a[1],0],[b[0],b[1],0],[b[0],b[1],-.35],[a[0],a[1],-.35]].map(p=>pr(p,K,ox,oy));items.push({d:1e3,fn:()=>poly(q,dark?'#2a2d34':'#b9bec8',null)})}
+ for(const f of IQ){if(!vis(f.n))continue;const q=f.q.map(p=>pr(p,K,ox,oy));const d=q.reduce((s,p)=>s+p[2],0)/4;items.push({d,fn:()=>{poly(q,dark?'#22252b':'#c9ced6',dark?'#2f333b':'#b3b9c3');hatch(q,dark)}})}
+ const m=mv(),me=m.p,mpos=mvPos();
+ const hl=new Set(U.phase==='rolled'?U.cands:[]);
+ let pvSet=new Set();
+ if(U.phase==='choose'&&U.prev!==null&&me){pvSet=new Set(ring(mpos,eff(U.prev),me,m.minion,me.prio))}
+ const plc=new Set(U.phase==='place'?U.place:[]);
+ const chl=ROOF.has(U.plan)?CHAL:new Set(); // 屋上を調べている間だけ、挑戦マスを緑の枠で示す
+ const path=new Set(U.phase==='rolled'&&U.sel>=0&&me?pathTo(mpos,U.sel,U.ign||me.prio):[]);
+ const fwS=new Map(G.fw.map(f=>[f.sq,f.owner]));
+ VISF=[];
+ for(let i=0;i<N;i++){const f=F[i];if(!vis(f.n))continue;const q=FQ[i].map(p=>pr(p,K,ox,oy));const d=q.reduce((s,p)=>s+p[2],0)/4;
+  VISF.push({i,q,d});
+  items.push({d,fn:()=>{let col=shadeCol(f.n,baseOf(i),dark);
+   if(ROOF.has(i))col=dark?'#4a3f18':'#ffe08a';else if(CHAL.has(i))col=dark?'#3b3420':'#fff1c4';else if(i===START)col=dark?'#20323a':'#d7f0ff';
+   poly(q,col,dark?'rgba(255,255,255,.10)':'rgba(0,0,0,.13)');
+   if(fwS.has(i)){poly(q,'rgba(208,52,44,.55)','#d0342c',2);bricks(q)}
+   if(plc.has(i))poly(q,`rgba(140,80,230,${.25+.25*pulse})`,'#8a4fd8',2);
+   if(hl.has(i))poly(q,`rgba(255,122,26,${.35+.35*pulse})`,'#ff7a1a',2);
+   if(pvSet.has(i))poly(q,'rgba(47,123,255,.38)','#2f7bff',2);
+   if(chl.has(i))poly(q,`rgba(0,150,120,${.18+.2*pulse})`,'#00967a',3.5);
+   if(path.has(i)&&!hl.has(i))poly(q,'rgba(255,122,26,.18)',null);
+   if(i===U.sel&&(U.phase==='rolled'||U.phase==='place'))poly(q,U.phase==='place'?'rgba(140,80,230,.8)':'rgba(255,90,20,.75)',U.phase==='place'?'#5b21b6':'#c2410c',3);
+   if(i===U.plan)poly(q,null,dark?'#fff':'#111',2.5);
+   if(showNum&&me&&U.phase!=='moving'){const dd=bfs(mpos,me.prio).d[i];if(dd>0&&dd<=12){const c=pr(FC[i],K,ox,oy);text(c,''+dd,K*.3,dark)}}
+  }});
+  const ic=iconOf(i,me);if(ic){const n=f.n,c=FC[i],ta=tangents(n)[0];
+   // 挑戦マスに宝箱(形見)があるときは、同じマスの中で宝箱と「挑」を左右に並べる(開封前も開封後も)
+   const parts=ic.t==='chest'&&CHAL.has(i)?[[Object.assign({},ic,{sc:.72}),-.2],[{t:'badge',bg:'#6b3f00',s:'挑',dice:true,chal:true,sc:.72},.22]]:[[ic,0]];
+   for(const [it,o] of parts){const p=pr([0,1,2].map(k=>c[k]+n[k]*.2+ta[k]*o),K,ox,oy);items.push({d:p[2]-.15,fn:()=>drawIcon(it,p,K,dark)})}}
+ }
+ const toks=tokens();toks.forEach(tk=>{const st=ANIM[tk.key]||restOf(tk,toks);bot(items,st,tk,K,ox,oy,dark)});
+ {const c=pr([5,7,3.1],K,ox,oy);items.push({d:c[2]-.4,fn:()=>flag(c,K,dark)})}
+ items.sort((a,b)=>b.d-a.d);for(const it of items)it.fn();
+}
+function eff(r){return U.fx&&U.fx.slow&&U.mode==='body'?Math.max(0,r-2):r}
+function tokens(){const o=[];if(!G)return o;for(const p of G.players){if(p.status==='run'||p.status==='agi')o.push({key:'p'+p.id,p,pos:p.pos,minion:false});if(p.status==='run'&&p.minion)o.push({key:'m'+p.id,p,pos:p.minion.pos,minion:true})}return o}
+function restOf(tk,all){const c=FC[tk.pos],n=F[tk.pos].n;const same=all.filter(t=>t.pos===tk.pos);const k=same.indexOf(tk);const [a,b]=tangents(n);
+ const off=same.length<2?[0,0]:[[-.2,-.2],[.2,.2],[-.2,.2],[.2,-.2],[0,0],[0,.25],[0,-.25],[.25,0]][k]||[0,0];
+ return{p:[c[0]+a[0]*off[0]+b[0]*off[1],c[1]+a[1]*off[0]+b[1]*off[1],c[2]+a[2]*off[0]+b[2]*off[1]],n,sc:same.length>2?.8:1}}
+function bot(items,st,tk,K,ox,oy,dark){const n=st.n,[a,b]=tangents(n);const s=(tk.minion?.14:.22)*st.sc,h=tk.minion?.1:.15;
+ const at=(u,v,w)=>[st.p[0]+a[0]*u+b[0]*v+n[0]*w,st.p[1]+a[1]*u+b[1]*v+n[1]*w,st.p[2]+a[2]*u+b[2]*v+n[2]*w];
+ const lo=.015,hi=lo+h;const C=[[-s,-s],[s,-s],[s,s],[-s,s]];
+ const topQ=C.map(([u,v])=>pr(at(u,v,hi),K,ox,oy));const sides=[];
+ for(let e=0;e<4;e++){const u0=C[e],u1=C[(e+1)%4];sides.push([at(u0[0],u0[1],lo),at(u1[0],u1[1],lo),at(u1[0],u1[1],hi),at(u0[0],u0[1],hi)].map(p=>pr(p,K,ox,oy)))}
+ const dc=pr(at(0,0,hi),K,ox,oy);const m=mv();const isCur=m.p===tk.p&&m.minion===tk.minion&&!G.over;
+ items.push({d:dc[2]-.3,fn:()=>{for(const q of sides)poly(q,shadeHex(tk.p.col,.62),'rgba(0,0,0,.35)',1);
+  poly(topQ,shadeHex(tk.p.col,tk.minion?.85:1),isCur?(dark?'#fff':'#111'):'rgba(0,0,0,.4)',isCur?2.4:1);
+  if(tk.minion){ctx.fillStyle='#fff';ctx.font=`800 ${Math.max(8,K*.13)}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('子',dc[0],dc[1])}
+  else{const r=Math.max(2.5,K*.055);ctx.save();ctx.shadowColor='#fff';ctx.shadowBlur=r*2;ctx.fillStyle='#fff';ctx.beginPath();ctx.arc(dc[0],dc[1],r,0,7);ctx.fill();ctx.restore()}}})}
+function shadeHex(h,l){const v=parseInt(h.slice(1),16);return`rgb(${Math.round(((v>>16)&255)*l)},${Math.round(((v>>8)&255)*l)},${Math.round((v&255)*l)})`}
+function poly(q,fill,stroke,w){ctx.beginPath();ctx.moveTo(q[0][0],q[0][1]);for(let k=1;k<q.length;k++)ctx.lineTo(q[k][0],q[k][1]);ctx.closePath();if(fill){ctx.fillStyle=fill;ctx.fill()}if(stroke){ctx.strokeStyle=stroke;ctx.lineWidth=w||1;ctx.stroke()}}
+function clipQ(q){ctx.beginPath();ctx.moveTo(q[0][0],q[0][1]);for(let k=1;k<4;k++)ctx.lineTo(q[k][0],q[k][1]);ctx.closePath();ctx.clip()}
+function hatch(q,dark){ctx.save();clipQ(q);ctx.strokeStyle=dark?'rgba(255,255,255,.06)':'rgba(0,0,0,.07)';ctx.lineWidth=1;
+ const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);ctx.beginPath();for(let x=x0-(y1-y0);x<x1;x+=7){ctx.moveTo(x,y1);ctx.lineTo(x+(y1-y0),y0)}ctx.stroke();ctx.restore()}
+function bricks(q){ctx.save();clipQ(q);ctx.strokeStyle='rgba(255,255,255,.7)';ctx.lineWidth=1.2;const xs=q.map(p=>p[0]),ys=q.map(p=>p[1]);const x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ ctx.beginPath();let r=0;for(let y=y0;y<y1;y+=6,r++){ctx.moveTo(x0,y);ctx.lineTo(x1,y);for(let x=x0+(r%2)*6;x<x1;x+=12){ctx.moveTo(x,y);ctx.lineTo(x,y+6)}}ctx.stroke();ctx.restore()}
+function text(c,s,sz,dark){ctx.font=`800 ${Math.max(10,sz)}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.lineWidth=3;ctx.strokeStyle=dark?'#101216':'#fff';ctx.strokeText(s,c[0],c[1]);ctx.fillStyle=dark?'#eceef2':'#17191e';ctx.fillText(s,c[0],c[1])}
+function flag(c,K,dark){const s=K*.5;ctx.strokeStyle=dark?'#ccc':'#444';ctx.lineWidth=2;ctx.beginPath();ctx.moveTo(c[0],c[1]);ctx.lineTo(c[0],c[1]-s*1.6);ctx.stroke();ctx.fillStyle='#f5b400';ctx.beginPath();ctx.moveTo(c[0],c[1]-s*1.6);ctx.lineTo(c[0]+s*.9,c[1]-s*1.35);ctx.lineTo(c[0],c[1]-s*1.1);ctx.fill();
+ ctx.font=`800 ${Math.max(10,s*.42)}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='left';ctx.textBaseline='middle';ctx.fillStyle=dark?'#ffd24a':'#7a5600';ctx.fillText('AGIへの道',c[0]+s*.95,c[1]-s*1.35)}
+const CHEST_COL={dice:'#3d7bd9',minion:'#2e9e5b',ability:'#8a4fd8',memento:'#6b7686'};
+function iconOf(i,me){
+ const ch=G.chests[i];
+ if(ch)return{t:'chest',open:ch.open,col:ch.memento?CHEST_COL.memento:CHEST_COL[DICE[ch.item]?'dice':ITEM[ch.item].k],mem:ch.memento};
+ if(i===FIRE)return{t:'fire'};if(i===CRASH)return{t:'crash',ok:me&&crashEligible(me)};
+ if(isLinkSq(i))return{t:'badge',bg:'#4b5bd6',s:i===5||i===63?'⇅':'⇄'};
+ if(CHAL.has(i))return{t:'badge',bg:'#6b3f00',s:'挑',dice:true,chal:true};
+ const e=EV[i];if(e){const used=me&&me.used.has(i)&&!e.repeat;
+  const s=e.c==='plus'?'+':e.c==='minus'?'−':e.c==='dice'?(e.die==='d4'?'4':'8'):i===26?'並':i===34?'学':'株';
+  return{t:'badge',bg:{plus:'#1a9e4a',minus:'#d0342c',dice:'#2f7bff',special:'#c08a00'}[e.c],s,used,dice:e.c==='dice'}}
+ return null}
+function drawIcon(ic,p,K,dark){const s=Math.max(8,K*.24)*(ic.sc||1),x=p[0],y=p[1];ctx.save();ctx.lineJoin='round';
+ if(ic.t==='badge'){ctx.globalAlpha=ic.used?.35:1;ctx.fillStyle=ic.bg;ctx.strokeStyle=ic.chal?'#ffd24a':'rgba(255,255,255,.9)';ctx.lineWidth=ic.chal?2.2:1.5;ctx.beginPath();if(ic.dice&&ctx.roundRect)ctx.roundRect(x-s*.85,y-s*.85,s*1.7,s*1.7,s*.3);else ctx.arc(x,y,s*.85,0,7);ctx.fill();ctx.stroke();
+  ctx.fillStyle='#fff';ctx.font=`800 ${s*1.05}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText(ic.s,x,y+s*.05);
+  if(ic.used){ctx.globalAlpha=1;ctx.fillStyle=dark?'#eceef2':'#17191e';ctx.font=`800 ${s*.8}px sans-serif`;ctx.fillText('✓',x+s*.8,y-s*.8)}}
+ else if(ic.t==='chest'){if(ic.open){ctx.globalAlpha=.45;ctx.fillStyle='#8a6a45';ctx.strokeStyle='#5a3510';ctx.lineWidth=1.2;ctx.fillRect(x-s*.9,y-s*.2,s*1.8,s*.9);ctx.strokeRect(x-s*.9,y-s*.2,s*1.8,s*.9)}
+  else{ctx.fillStyle=ic.col;ctx.strokeStyle='#222';ctx.lineWidth=1.5;ctx.fillRect(x-s,y-s*.3,s*2,s*1.1);ctx.strokeRect(x-s,y-s*.3,s*2,s*1.1);ctx.beginPath();ctx.moveTo(x-s,y-s*.3);ctx.quadraticCurveTo(x,y-s*1.25,x+s,y-s*.3);ctx.closePath();ctx.fill();ctx.stroke();ctx.fillStyle='#ffd24a';ctx.fillRect(x-s*.2,y-s*.45,s*.4,s*.45);
+   if(ic.mem){ctx.fillStyle='#fff';ctx.font=`800 ${s*.75}px "M PLUS Rounded 1c",sans-serif`;ctx.textAlign='center';ctx.textBaseline='middle';ctx.fillText('形',x,y+s*.3)}}}
+ else if(ic.t==='fire'){ctx.fillStyle='#ff4d1a';ctx.beginPath();ctx.moveTo(x,y-s*1.8);ctx.quadraticCurveTo(x+s*1.3,y-s*.3,x+s*.7,y+s*.6);ctx.lineTo(x-s*.7,y+s*.6);ctx.quadraticCurveTo(x-s*1.3,y-s*.3,x,y-s*1.8);ctx.fill();ctx.fillStyle='#ffc21a';ctx.beginPath();ctx.moveTo(x,y-s*.8);ctx.quadraticCurveTo(x+s*.6,y,x+s*.35,y+s*.6);ctx.lineTo(x-s*.35,y+s*.6);ctx.quadraticCurveTo(x-s*.6,y,x,y-s*.8);ctx.fill()}
+ else if(ic.t==='crash'){ctx.fillStyle='#2b2f38';ctx.strokeStyle=ic.ok?'#ff3b30':'#8890a0';ctx.lineWidth=ic.ok?2.5:1.5;ctx.fillRect(x-s*.8,y-s*1.8,s*1.6,s*2.4);ctx.strokeRect(x-s*.8,y-s*1.8,s*1.6,s*2.4);for(let k=0;k<4;k++){ctx.fillStyle=k%2?'#ff3b30':'#555';ctx.fillRect(x-s*.55,y-s*1.55+k*s*.55,s*.5,s*.18);ctx.fillStyle='#ff3b30';ctx.beginPath();ctx.arc(x+s*.4,y-s*1.46+k*s*.55,s*.1,0,7);ctx.fill()}}
+ ctx.restore()}
+function resize(){const r=cv.getBoundingClientRect();dpr=Math.min(window.devicePixelRatio||1,2);VW=r.width;VH=r.height;cv.width=Math.round(VW*dpr);cv.height=Math.round(VH*dpr)}
+new ResizeObserver(resize).observe(cv);
+
+// ----- 回転・拡大・タップ -----
+const PT=new Map();let drag=null,pin=null;
+cv.addEventListener('pointerdown',e=>{cv.setPointerCapture(e.pointerId);PT.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(PT.size===1)drag={x:e.clientX,y:e.clientY,moved:false,yaw:CAM.yaw,pitch:CAM.pitch};else{drag&&(drag.moved=true);pin=pinchState()}});
+function pinchState(){const p=[...PT.values()];return{d:Math.hypot(p[0].x-p[1].x,p[0].y-p[1].y),mx:(p[0].x+p[1].x)/2,my:(p[0].y+p[1].y)/2,zoom:CAM.zoom,px:CAM.px,py:CAM.py}}
+cv.addEventListener('pointermove',e=>{if(!PT.has(e.pointerId))return;PT.set(e.pointerId,{x:e.clientX,y:e.clientY});
+ if(PT.size>=2&&pin){const s=pinchState();CAM.zoom=Math.max(.6,Math.min(4,pin.zoom*s.d/pin.d));CAM.px=pin.px+(s.mx-pin.mx);CAM.py=pin.py+(s.my-pin.my);return}
+ if(drag&&PT.size===1){const dx=e.clientX-drag.x,dy=e.clientY-drag.y;if(Math.hypot(dx,dy)>7)drag.moved=true;if(drag.moved){CAM.tyaw=null;CAM.yaw=drag.yaw-dx*.011;CAM.pitch=Math.max(.3,Math.min(1.45,drag.pitch+dy*.006))}}});
+function up(e){if(!PT.has(e.pointerId))return;PT.delete(e.pointerId);if(PT.size<2)pin=null;
+ if(PT.size===0){if(drag&&!drag.moved){const r=cv.getBoundingClientRect();tap(e.clientX-r.left,e.clientY-r.top)}drag=null}}
+cv.addEventListener('pointerup',up);cv.addEventListener('pointercancel',e=>{PT.delete(e.pointerId);drag=null;pin=null});
+cv.addEventListener('wheel',e=>{e.preventDefault();CAM.zoom=Math.max(.6,Math.min(4,CAM.zoom*(e.deltaY<0?1.1:.9)))},{passive:false});
+function inPoly(x,y,q){let c=false;for(let i=0,j=3;i<4;j=i++){const a=q[i],b=q[j];if(((a[1]>y)!==(b[1]>y))&&x<(b[0]-a[0])*(y-a[1])/(b[1]-a[1])+a[0])c=!c}return c}
+function tap(x,y){if(!G)return;const hit=[...VISF].sort((a,b)=>a.d-b.d).find(f=>inPoly(x,y,f.q));if(!hit)return;faceTapped(hit.i)}
+$('#cL').onclick=()=>{CAM.tyaw=(CAM.tyaw??CAM.yaw)+Math.PI/2};
+$('#cR').onclick=()=>{CAM.tyaw=(CAM.tyaw??CAM.yaw)-Math.PI/2};
+$('#cIn').onclick=()=>{CAM.zoom=Math.min(4,CAM.zoom*1.25)};
+$('#cOut').onclick=()=>{CAM.zoom=Math.max(.6,CAM.zoom/1.25)};
+$('#cFit').onclick=()=>{CAM.zoom=1;CAM.px=0;CAM.py=0;CAM.tyaw=.55;CAM.pitch=.88};
+$('#cMe').onclick=()=>{if(!G)return;setup();const fk=fitK();CAM.zoom=Math.max(CAM.zoom,2);const K=fk.K*CAM.zoom;const c=pr(FC[mvPos()],K,0,0);CAM.px=-(c[0]-fk.mx*K);CAM.py=-(c[1]-fk.my*K)};
+$('#cNum').onclick=()=>{showNum=!showNum;$('#cNum').setAttribute('aria-pressed',showNum)};
+
+// ----- マスの説明 -----
+const where=i=>{const k=kind(i);const f=F[i];const h=H[f.v[1]][f.v[0]];const blk=h===1?'キューブ':h===2?'二階':h===3?'塔':'床';return k==='floor'?'床':k==='roof'?blk+'の上':blk+'の壁'};
+// イベントの中身と、いま止まったら何が起きるか(閲覧だけで状態は変えない)
+function evInfo(i,e,p){let s=`<b>${CATN[e.c]}: ${e.n}</b>。${e.t}。`;
+ if(e.repeat)return s+(p.money<TRAIN_COST?` いまは資金${p.money}で足りないので、止まっても<b>使えない</b>。`:` いまは資金${p.money}で使える。`);
+ s+=`1体のAIにつき1回(子分と共有)。`;
+ if(p.used.has(i))return s+`${esc(p.name)}は<b>発動済み</b>。止まることはできるが、効果はもう出ない。`;
+ if(e.die&&p.dice.filter(d=>d.k===e.die).length>=2)return s+`${esc(p.name)}は未発動。ただし${DICE[e.die].n}を2個持っているので<b>受け取れない</b>(このマスは未発動のまま残る)。`;
+ s+=`${esc(p.name)}は未発動。`;
+ if(e.cond)s+=e.cond(p)?' いまは条件を<b>満たしている</b>ので、条件どおりの効果が出る。':' いまは条件を<b>満たしていない</b>ので、「足りなければ」の効果が出る。';
+ return s}
+// ----- 目的地から調べる(No.03) -----
+// 「今回振って、そのマスを移動先に選べる確率」。moveStep と同じ ring で数える。0・熟考・その場は数えない
+const pct=x=>(Math.round(x*1000)/10).toFixed(1)+'%';
+function hitP(keys,pos,i,p,minion,ign){const pb=probs(keys);let s=0;for(const r in pb){const v=eff(+r);if(v>0&&ring(pos,v,p,minion,ign).includes(i))s+=pb[r]}return s}
+function stopWhy(i,p,minion){if(ROOF.has(i))return'屋上は挑戦に成功した時だけ行ける';if(isFw(i))return'ファイアウォールでふさがれている';
+ if(minion&&(i===FIRE||i===CRASH))return'子分は止まれない';if(i===CRASH&&!crashEligible(p))return'いまは鯖落ちを起こせない';return''}
+function dieNo(p,d){if(U.mode==='minion')return U.avail.some(x=>x.id===d.id)?'資金不足':'使用済み';if(U.fx.small)return'使えない(ハルシネーション)';return'使えない'}
+const needTxt=d=>U.mode==='body'&&U.fx.slow?`出目${d+2}(回線混雑で−2)で候補に入る`:`ぴったり${d}で候補に入る`;
+function kindsOf(p){const o=[];for(const k of DORD){const ds=p.dice.filter(d=>d.k===k);if(ds.length)o.push({k,d:ds.find(d=>dieOk(p,d))||ds[0]})}return o}
+function probLine(i,pos,p,minion,ign,bp){
+ if(U.par){if(U.two.length<2)return'並列処理: ダイスを2個選んでください';const ks=U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k);
+  if(bp&&p.money<BYPASS)return`${ks.map(k=>DICE[k].n).join('+')}の合計: 資金が足りず突破できない`;const v=hitP(ks,pos,i,p,minion,ign);return`${ks.map(k=>DICE[k].n).join('+')}の合計: ${v>0?pct(v):'届かない'}`}
+ return kindsOf(p).map(({k,d})=>{let t;if(!dieOk(p,d))t=dieNo(p,d);else if(bp&&(minion?p.money-DICE[k].f:p.money)<BYPASS)t='資金不足で突破できない';else{const v=hitP([k],pos,i,p,minion,ign);t=v>0?pct(v):'届かない'}return`${DICE[k].n} ${t}`}).join('　')}
+function reachInfo(i){const m=mv(),p=m.p,minion=m.minion,pos=mvPos(),o=[];
+ const ign=p.prio,d=bfs(pos,ign).d[i];
+ if(d===0)return'いまいる場所(移動先には入らない)。';
+ const why=stopWhy(i,p,minion);if(why)return`このマスには止まれない(${why})。`;
+ if(d<0)o.push('今は届かない(妨害で道がふさがれている)。');
+ else{o.push(`<b>${d}マス先・${needTxt(d)}</b>${p.prio&&G.fw.length?'(優先アクセスで妨害を無料で通れる)':''}`);o.push(probLine(i,pos,p,minion,ign,false))}
+ if(!ign&&G.fw.length){const dI=bfs(pos,true).d[i];if(dI>0&&dI!==d)o.push(`<b>資金${BYPASS}で突破した場合: ${dI}マス先・${needTxt(dI)}</b>`,probLine(i,pos,p,minion,true,true))}
+ return o.join('<br>')}
+function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
+ const ch=G.chests[i];
+ if(ROOF.has(i))o.push('<b>AGIタワーの屋上(AGIへの道)</b>。塔の壁の「挑」のマスに止まり、次の自分の番に移動の代わりにダイス2個で合計13以上を出すと着ける。移動では入れない。<b>緑の枠が挑戦マス(8か所)</b>。裏側は⟲⟳で回して確かめられる。');
+ else if(CHAL.has(i))o.push('<b>AGIタワーの挑戦マス(挑)</b>。ここに止まったら、次の自分の番に移動の代わりにダイス2個で挑戦できる。合計13以上で成功、失敗の救済はなし。子分は挑戦できない。');
+ if(i===START)o.push('<b>スタート</b>。');
+ if(ch){const kind=DICE[ch.item]?'ダイス':CHEST_KIND[ITEM[ch.item].k];
+  if(ch.open){const by=G.players[ch.by];o.push(`<b>${ch.memento?'形見の':''}宝箱(開封済み)</b>。中身は${DICE[ch.item]?DICE[ch.item].n+'ダイス':ITEM[ch.item].n}。開けたのは${esc(by?by.name:'')}。`)}
+  else if(ch.memento)o.push(`<b>形見の宝箱(${esc(ch.from)}の${DICE[ch.item].n}ダイス)</b>。先着1回。子分も開けられる。`);
+  else o.push(`<b>宝箱(${kind})</b>。先着1回で、開けたらもう出ない。中身は開けるまで秘密。子分も開けられる(報酬は本体のもの)。`)}
+ if(i===FIRE)o.push('<b>大炎上</b>。本体が止まると手持ちのダイスを1個選んで振る。最大の目なら面数×3のフォロワーとベンチマークを得て復活、それ以外は強制サ終。子分は止まれない。');
+ if(i===CRASH)o.push(`<b>鯖落ち</b>。稼働中のAIの中で暫定総合点が最下位のAIだけ止まれる(全員同点のとき、稼働中が1体だけのときは誰も止まれない)。止まると全員のゲームが終わり、ランキングは出ない。冗長化が設置されていれば1回だけ止まり、止めたAIは大炎上と同じ判定(ボーナスなし)。子分は止まれない。<br>いま止まれるAI: ${crashNames()}。冗長化: ${G.redund?'設置中':'なし'}。`);
+ if(i===5||i===63)o.push('<b>昇降口</b>。止まると床の右手前と二階の間を移動する。何度でも使える。');
+ if(i===46||i===12)o.push('<b>ゲート</b>。止まると左奥の床とキューブの上の間をワープする。何度でも使える。');
+ const e=EV[i];if(e)o.push(evInfo(i,e,p));
+ const fw=G.fw.find(f=>f.sq===i);if(fw)o.push(`<b>ファイアウォール</b>(${esc(G.players[fw.owner].name)}が設置)。${esc(G.players[fw.owner].name)}の次の番まで止まることも通ることもできない(資金${BYPASS}か優先アクセスで通り抜けられる)。`);
+ if(!o.length)o.push(`<b>空きマス(${where(i)})</b>。`);
+ if(mode==='cand'){o.push(`<br>出目${U.roll?U.roll.v:''}で行ける候補です。「ここへ移動」で確定します。`);return o.join(' ')}
+ if(mode==='plan'){const nm=o.map(t=>(t.match(/^<b>(.*?)<\/b>/)||[])[1]).filter(Boolean),body=o.map(t=>t.replace(/^<b>.*?<\/b>。?/,'')).join(' ').trim();
+  return`<b>${nm.join('・')}</b>　${reachInfo(i)}${body?'<br>'+body:''}`}
+ if(mode==='noncand'){o.push(`<br>出目${U.roll?U.roll.v:''}では行けないマスです(光るマスが行き先)。`);return o.join(' ')}
+ if(p&&p.status==='run'){const pos=mvPos(),d=bfs(pos,p.prio).d[i];const who=m.minion?'子分':'コマ';
+  if(d===0)o.push(`いま${who}がいる場所。`);else if(d<0)o.push(`${who}からは今は届かない。`);
+  else{const ks=[...new Set(p.dice.map(x=>x.k))].filter(k=>DICE[k].lo<=d&&d<=DICE[k].hi);o.push(`${who}から${d}マス。`+(ks.length?`${ks.map(k=>DICE[k].n).join('・')}で${d}が出れば届く。`:'手持ちのダイス1個では1回で届かない。')+(canStop(i,p,m.minion)?'':'(このマスには止まれない)'))}}
+ return o.join(' ')}
+function faceTapped(i){
+ if(U.pending&&U.phase==='rolled'&&U.cands.includes(i)){U.sel=i;U.plan=-1;render();return}
+ if(U.pending&&U.phase==='place'&&U.place.includes(i)){U.sel=i;render();return}
+ if(U.phase==='rolled')U.sel=-1; // 候補外を調べたら、誤って確定しないよう選択を外す
+ U.plan=U.plan===i?-1:i;U.prev=null;U.exp=false;U.grid=false;render();
+}
+// 説明欄は描画のたびに今の選択から作り直す。対象が変わったら先頭に戻す
+let infoKey='',infoHtml='';
+function setInfo(key,html){const el=$('#info');if(html!==infoHtml){el.innerHTML=html;infoHtml=html}if(key!==infoKey){el.scrollTop=0;infoKey=key}}
+function hintHtml(human){const m=mv(),p=m.p;if(!human||!p)return'<span class="hint">マスをタップすると内容がわかります</span>';
+ const onC=U.mode==='body'&&!m.minion&&CHAL.has(p.pos);
+ if(U.phase==='choose'&&U.exp)return'<span class="hint">青いマスが、その出目で行ける場所です。◀▶か数字で出目を切り替えます。マスをタップすると、そのマスを調べます。</span>';
+ if(U.phase==='choose'&&onC){const w=towerWhy(p);return w?`<b>AGIタワーの挑戦マスにいます。</b>いまは挑戦できません: ${w}。`:`<b>AGIタワーの挑戦マスにいます。</b>この番は移動の代わりに「AGIに挑戦」できます(いちばん高い組で成功率${Math.round(bestPair(p).prob*100)}%)。`}
+ if(U.phase==='choose')return'<span class="hint">気になるマスをタップすると、効果と必要な出目がわかります</span>';
+ if(U.phase==='rolled')return(onC?'<b>今回は移動を選択済みです。</b>AGIへの挑戦は、挑戦マスにいる次の番にできます。':'')+'<span class="hint">光るマスをタップすると説明が出ます。「ここへ移動」で確定します。</span>';
+ if(U.phase==='place')return'<span class="hint">紫のマスにファイアウォールを置けます</span>';
+ return'<span class="hint">マスをタップすると内容がわかります</span>'}
+// 挑戦できない理由(できるなら空文字)
+function towerWhy(p){if(p.dice.length<2)return'ダイスがもう1個必要(2個の合計で挑戦)';let mx=0;for(let a=0;a<p.dice.length;a++)for(let b=a+1;b<p.dice.length;b++)mx=Math.max(mx,DICE[p.dice[a].k].hi+DICE[p.dice[b].k].hi);
+ return mx<13?`2個の最大合計が13未満(いまは最大${mx})`:''}
+function updateInfo(human){
+ if(U.phase==='choose'&&U.exp&&U.grid&&human)return; // 出目の一覧を説明欄に出している
+ if(U.phase==='rolled'&&human&&U.sel>=0){setInfo('c'+U.sel,sqInfo(U.sel,'cand'));return}
+ if(U.plan>=0){setInfo('p'+U.plan,sqInfo(U.plan,U.phase==='rolled'&&human?'noncand':U.phase==='choose'&&human?'plan':'plain'));return}
+ setInfo('h'+U.phase,hintHtml(human))}
+
+// ----- パネル -----
+let toastT=0;function toast(s,ms){const t=$('#toast');t.textContent=s;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),ms||2200)}
+function showRes(v,small,btn){$('#act').innerHTML=`<div id="res">${v}<small>${esc(small||'')}</small></div><button disabled>${esc(btn||'…')}</button>`;$('#ex').innerHTML=''}
+function renderBoard(){const st=standings();const m=mv();
+ $('#board').innerHTML=G.players.map(p=>{const s=st[p.id],stt=p.status==='run'?(p.minion?'子分あり':''):STATUS_NAME[p.status];
+  return`<button data-id="${p.id}" class="${m.p===p&&!G.over?'cur':''} ${p.status!=='run'?'off':''}"><b><span class="dot" style="background:${p.col}"></span>${esc(p.name)}${p.cpu?`<small>[${TYPE_MARK[p.type]}]</small>`:''}</b><span>総合${s.trank}位 ${s.total}点 ${stt}</span><span>ベ${p.bm} フォ${p.fl} 資${p.money}</span></button>`}).join('');
+ $('#board').querySelectorAll('button').forEach(b=>b.onclick=()=>standSheet());
+ $('#srv').innerHTML=`${Math.min(G.round,MAX_ROUND)}/${MAX_ROUND}周<br>冗長化: ${G.redund?'設置中':'なし'}${G.fw.length?`<br>妨害中: ${G.fw.length}か所`:''}`}
+function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
+ const human=U.pending&&!isAuto(p);
+ const fxs=[];if(U.mode==='body'&&U.fx.small)fxs.push('ハルシネーション: 小さいダイスのみ');if(U.mode==='body'&&U.fx.slow)fxs.push('回線混雑: 出目−2');
+ const own=[p.fw?`FW${p.fw}`:'',p.prio?'優先アクセス':'',p.parallel?`並列券${p.parallel}`:''].filter(Boolean);
+ $('#who').innerHTML=`<span class="dot" style="background:${p.col}"></span>${esc(pname(p,m.minion))}の番${p.cpu?`<span class="lbl">(CPU・${TYPES[p.type]})</span>`:''}<span class="lbl">段階${tier(p)}${own.length?' ・'+own.join('・'):''}${fxs.length?' ・'+fxs.join('・'):''}</span>`;
+ updateInfo(human);
+ const choose=U.phase==='choose'&&human;
+ // ダイス
+ const list=U.mode==='minion'&&U.phase==='choose'?p.dice:p.dice;
+ $('#tray').innerHTML=list.map(d=>{const D=DICE[d.k];const ok=choose&&dieOk(p,d);const on=U.par?U.two.includes(d.id):U.die===d.id;
+  const pv=choose&&U.plan>=0&&!U.par&&!stopWhy(U.plan,p,m.minion)?(dieOk(p,d)?(v=>v>0?pct(v):'届かない')(hitP([d.k],mvPos(),U.plan,p,m.minion,p.prio)):dieNo(p,d)):'';
+  const lab=U.mode==='minion'&&U.phase==='choose'?`<small>資金−${D.f}${U.avail.some(x=>x.id===d.id)?'':'・使用済み'}${pv?'・'+pv:''}</small>`:`<small>${pv||`${D.lo}〜${D.hi}`}</small>`;
+  return`<button data-id="${d.id}" aria-pressed="${on&&U.phase==='choose'}" ${ok?'':'disabled'}>${D.n}${lab}</button>`}).join('');
+ $('#tray').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=+b.dataset.id;if(U.par){U.two=U.two.includes(id)?U.two.filter(x=>x!==id):[...U.two,id].slice(-2)}else U.die=id;if(!U.exp)U.prev=null;render()});
+ // 事前確認: ふだんは閉じておき、「出目から探す」で1つずつ切り替える(No.02)
+ const keys=U.par?U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k):(dieById(p,U.die)?[dieById(p,U.die).k]:[]);
+ const pos=mvPos(),PV=$('#prev');
+ if(choose){
+  if(!U.exp){PV.className='';PV.innerHTML='<button id="pOpen">出目から探す</button>';
+   $('#pOpen').onclick=()=>{U.exp=true;U.grid=false;U.plan=-1;U.prev=null;render()}}
+  else{const ready=keys.length&&(!U.par||keys.length===2);const vals=ready?Object.keys(probs(keys)).map(Number).sort((a,b)=>a-b):[];
+   if(!vals.includes(U.prev))U.prev=vals.length?vals[0]:null;
+   const lab=r=>{const e=eff(r),c=e>0?ring(pos,e,p,m.minion,p.prio).length:0;return`出目${r}${e!==r?`(−2で${Math.max(0,e)})`:''}・${e<=0?(r===0?'熟考':'その場'):c?c+'か所':'行き先なし'}`};
+   const k=vals.indexOf(U.prev);PV.className='step';
+   PV.innerHTML=`<button id="pL" aria-label="ひとつ前の出目" ${k>0?'':'disabled'}>◀</button><button id="pN" class="num" aria-label="出目を一覧から選ぶ" aria-pressed="${U.grid}" ${vals.length?'':'disabled'}>${!ready?(U.par?'ダイスを2個選んでください':'ダイスを選んでください'):lab(U.prev)}</button><button id="pR" aria-label="ひとつ後の出目" ${k>=0&&k<vals.length-1?'':'disabled'}>▶</button><button id="pX">閉じる</button>`;
+   $('#pL').onclick=()=>{if(k>0){U.prev=vals[k-1];render()}};$('#pR').onclick=()=>{if(k<vals.length-1){U.prev=vals[k+1];render()}};
+   $('#pN').onclick=()=>{U.grid=!U.grid;render()};$('#pX').onclick=()=>{U.exp=false;U.grid=false;U.prev=null;render()};
+   if(U.grid&&vals.length){setInfo('g'+keys.join(),`<div class="grid">${vals.map(r=>`<button data-r="${r}" aria-pressed="${U.prev===r}" aria-label="${lab(r)}">${r}</button>`).join('')}</div>`);
+    $('#info').querySelectorAll('button[data-r]').forEach(b=>b.onclick=()=>{U.prev=+b.dataset.r;U.grid=false;render()})}}}
+ else if(U.phase!=='rolling'&&U.phase!=='moving'){PV.className='';PV.innerHTML=''}
+ // 操作
+ const A=$('#act'),X=$('#ex');X.innerHTML='';
+ if(G.over){A.innerHTML='<button class="primary" id="aNew">もう一度遊ぶ</button>';$('#aNew').onclick=newGame;return}
+ if(U.phase==='rolling'||U.phase==='moving'){if(!U.roll)A.innerHTML='<button disabled>…</button>';return}
+ if(!human){A.innerHTML=`<button disabled>${esc(pname(p,m.minion))}が考え中…</button>`;return}
+ if(U.phase==='choose'&&U.mode==='body'){
+  const rollable=U.par?U.two.length===2:!!dieById(p,U.die);
+  A.innerHTML=`<button class="primary" id="aRoll" ${rollable?'':'disabled'}>${U.par?'2個でふる':(dieById(p,U.die)?DICE[dieById(p,U.die).k].n+'をふる':'ダイスを選ぶ')}</button><button id="aAuto">おまかせ</button>`;
+  $('#aRoll').onclick=()=>answer(U.par?{t:'move',two:U.two.slice()}:{t:'move',die:U.die});
+  $('#aAuto').onclick=()=>answer(AI.turn(p,{fx:U.fx,fwDone:true}));
+  const bp=bestPair(p),ex=[];
+  if(CHAL.has(p.pos)){const w=towerWhy(p);ex.unshift(`<button id="xT" class="${w?'':'tower'}" ${w?'disabled':''}>${w?'AGIに挑戦できない: '+w:'AGIに挑戦(最大'+Math.round(bp.prob*100)+'%)'}</button>`)}
+  if(G.round>=END_ROUND)ex.push('<button id="xE">サ終宣言</button>');
+  if(p.fw>0&&!U.fwDone)ex.push(`<button id="xF">ファイアウォール(残り${p.fw})</button>`);
+  if(p.parallel>0&&p.dice.length>=2&&!U.fx.small)ex.push(`<button id="xP" aria-pressed="${U.par}">並列処理(${p.parallel})</button>`);
+  X.innerHTML=ex.join('');
+  const xt=$('#xT');if(xt)xt.onclick=towerSheet;const xe=$('#xE');if(xe)xe.onclick=endSheet;
+  const xf=$('#xF');if(xf)xf.onclick=()=>{U.place=[...Array(N).keys()].filter(fwLegal);U.phase='place';U.sel=-1;U.prev=null;render();toast('ファイアウォールを置くマスをタップ',1800)};
+  const xp=$('#xP');if(xp)xp.onclick=()=>{U.par=!U.par;U.two=[];U.prev=null;render()};
+  return}
+ if(U.phase==='choose'&&U.mode==='minion'){const d=dieById(p,U.die);const ok=d&&dieOk(p,d);
+  A.innerHTML=`<button class="primary" id="aRoll" ${ok?'':'disabled'}>${ok?`子分を動かす −${DICE[d.k].f}`:'子分に貸すダイスなし'}</button><button id="aWait">待機</button>`;
+  X.innerHTML='<button id="aAuto">おまかせ</button>';
+  $('#aRoll').onclick=()=>answer({t:'move',die:U.die});$('#aWait').onclick=()=>answer({t:'wait'});$('#aAuto').onclick=()=>answer(AI.minion(p,U.data));return}
+ if(U.phase==='rolled'){const r=U.roll||{v:'',txt:''};const none=!U.cands.length;
+  A.innerHTML=`<div id="res">${r.v}<small>${esc(r.txt===''+r.v?(r.lab||''):r.txt)}</small></div>`+(none?'<button class="primary" id="aStay">行き先なし: その場で待つ</button>':`<button class="primary" id="aGo" ${U.sel>=0?'':'disabled'}>${U.sel>=0?'ここへ移動':'光るマスをタップ'}</button>`);
+  const ex=[];if(U.canBypass)ex.push(`<button id="xB">資金${BYPASS}で妨害を突破</button>`);ex.push('<button id="xA">おまかせ</button>');X.innerHTML=ex.join('');
+  const g=$('#aGo');if(g)g.onclick=goSel;const s=$('#aStay');if(s)s.onclick=()=>answer('stay');
+  const xb=$('#xB');if(xb)xb.onclick=()=>answer('bypass');$('#xA').onclick=()=>answer(AI.dest(p,U.data));return}
+ if(U.phase==='place'){A.innerHTML=`<button class="primary" id="aPl" ${U.sel>=0?'':'disabled'}>${U.sel>=0?'ここに置く':'紫のマスをタップ'}</button><button id="aCan">やめる</button>`;
+  $('#aPl').onclick=()=>answer({t:'fw',sq:U.sel});$('#aCan').onclick=()=>{U.phase='choose';U.sel=-1;render()};return}
+ A.innerHTML='<button disabled>…</button>';
+}
+async function goSel(){const sq=U.sel;if(sq<0)return;
+ if(sq===CRASH){const ok=await sheet('本当に鯖落ちさせますか?',`<p>鯖落ちマスに止まると、全員のゲームがその場で終わり、ランキングは出ません。${G.redund?'<b>冗長化が設置されているので、今回は止められて、あなたが大炎上と同じ判定を受けます。</b>':''}</p>`,[{l:'鯖落ちさせる',v:true,d:1},{l:'やめる',v:false}]);if(!ok)return}
+ if(sq===FIRE){const ok=await sheet('大炎上マスに止まりますか?','<p>止まるとダイスを1個振り、最大の目なら大きなボーナスで復活、それ以外は強制サ終です。</p>',[{l:'止まる',v:true,d:1},{l:'やめる',v:false}]);if(!ok)return}
+ answer(sq)}
+function towerSheet(){const p=cur(),seen=new Set(),L=[];
+ for(let i=0;i<p.dice.length;i++)for(let j=i+1;j<p.dice.length;j++){const a=p.dice[i],b=p.dice[j],k=a.k+b.k;if(seen.has(k))continue;seen.add(k);const pr=pTower(a.k,b.k);if(pr>0)L.push({l:`${DICE[a.k].n}+${DICE[b.k].n}: 成功率${Math.round(pr*100)}%`,v:[a.id,b.id],pr})}
+ L.sort((a,b)=>b.pr-a.pr);
+ sheet('AGIタワーに挑戦','<p>選んだ2個のダイスの合計が13以上ならAGIに到達します。失敗したらこの番は終わりです(救済なし)。</p>',[...L,{l:'やめる',v:null}],0,true).then(v=>{if(v)answer({t:'tower',pair:v})})}
+function endSheet(){const p=cur(),t=tier(p);
+ const L=p.dice.map(d=>{const D=DICE[d.k];const pr=Math.max(0,Math.min(D.hi,t)-D.lo+1)/(D.hi-D.lo+1);return{l:`${D.n}: ${t}以下で成功(${Math.round(pr*100)}%)`,v:d.id}});
+ sheet('円満サ終を宣言',`<p>ダイスを1個振って、フォロワー段階(いま<b>${t}</b>)以下が出れば円満サ終。今の成績で確定します。失敗したらこの番は終わりです。</p><p class="lbl">フォロワー段階: 15万人ごとに1上がる(最大5)</p>`,[...L,{l:'やめる',v:null}],0,true).then(v=>{if(v)answer({t:'end',die:v})})}
+
+// ----- アニメーション -----
+function edgeMid(a,b){const A=FQ[a],B=FQ[b];const sh=A.filter(p=>B.some(q=>Math.abs(p[0]-q[0])+Math.abs(p[1]-q[1])+Math.abs(p[2]-q[2])<1e-6));if(sh.length===2)return sh[0].map((v,k)=>(v+sh[1][k])/2);return FC[a].map((v,k)=>(v+FC[b][k])/2)}
+function frame(fn,dur){const g=G&&G.id,t0=performance.now();return new Promise(res=>{(function f(){if(!G||G.id!==g)return;const t=Math.min(1,(performance.now()-t0)/dur);fn(t);if(t<1)requestAnimationFrame(f);else res()})()})}
+async function animPath(k,path,auto){for(let s=1;s<path.length;s++){const a=path[s-1],b=path[s],m=edgeMid(a,b);
+  await frame(t=>{if(t<.5){const u=t*2;ANIM[k]={p:FC[a].map((v,i)=>v+(m[i]-v)*u),n:F[a].n,sc:1}}else{const u=(t-.5)*2;ANIM[k]={p:m.map((v,i)=>v+(FC[b][i]-v)*u),n:F[b].n,sc:1}}},(auto?140:180)*spd())}
+ delete ANIM[k]}
+async function animLift(k,a,b){await frame(t=>{const e=t<.5?2*t*t:1-(-2*t+2)**2/2;ANIM[k]={p:FC[a].map((v,i)=>v+(FC[b][i]-v)*e),n:F[b].n,sc:1}},700*spd());delete ANIM[k]}
+
+// ----- シート -----
+function sheet(title,body,btns,auto,list,layer){const two=layer===2,ov=$(two?'#ov2':'#ov'),box=$(two?'#box2':'#box');const g=G&&G.id;
+ return new Promise(res=>{box.innerHTML=`<h2>${esc(title)}</h2>${body}<div class="${list?'list':'btns'}">${btns.map((b,k)=>`<button data-k="${k}" class="${b.p?'primary':b.d?'danger':''}">${esc(b.l)}</button>`).join('')}</div>`;ov.classList.remove('hide');
+  let done=false,tm=0;const fin=v=>{if(done)return;done=true;clearTimeout(tm);ov.classList.add('hide');if(two||!g||(G&&G.id===g))res(v)};
+  box.querySelectorAll(`.${list?'list':'btns'}>button`).forEach(b=>b.onclick=()=>fin(btns[+b.dataset.k].v));if(auto)tm=setTimeout(()=>fin(btns[0].v),auto);
+  const f=box.querySelector('button.primary')||box.querySelector('button');f&&f.focus()})}
+function playerCard(p,st,final){const s=st[p.id],r=s.rank,pt=s.pts;
+ const gl=p.status==='agi'?`AGI到達${p.end.order}番目`:p.status==='enman'?'円満サ終':p.status==='forced'?'強制サ終':p.status==='expire'?'期限満了':`稼働中(塔まで${towerDist(p.pos)})`;
+ return`<tr><td><span class="dot" style="background:${p.col}"></span> <b>${esc(p.name)}</b><br><small>${gl}</small></td><td><b>${s.trank}位</b><br><small>${s.total}点</small></td><td>${r.goal}位<br><small>${pt.goal}点</small></td><td>${p.bm}<br><small>${r.bm}位 ${pt.bm}点</small></td><td>${p.fl}万<br><small>${r.fl}位 ${pt.fl}点</small></td><td>${p.money}<br><small>${r.money}位 ${pt.money}点</small></td></tr>`}
+function standTable(final){const st=standings();const P=[...G.players].sort((a,b)=>st[a.id].trank-st[b.id].trank||a.id-b.id);
+ return`<table><tr><th>AI</th><th>総合</th><th>着順</th><th>ベンチ</th><th>フォロワー</th><th>資金</th></tr>${P.map(p=>playerCard(p,st,final)).join('')}</table><p class="lbl">各部門で1位=${G.n}点、最下位=1点。同じ値は同じ順位。総合の同点は同率のまま。着順はAGI到達順 → 円満サ終(塔に近い順) → 稼働中・期限満了(塔に近い順) → 強制サ終(遅い順)。</p>`}
+function standSheet(){if(!G)return;sheet(G.over?'結果':'暫定の順位',standTable(G.over)+(G.over?'':`<p class="lbl">いま鯖落ちを起こせるAI: ${crashNames()}</p>`),[{l:'閉じる',v:1,p:1}],0,false,2)}
+async function results(){
+ if(G.result==='crash'){const p=G.players[G.crasher];
+  const v=await sheet('なんと鯖落ち!!',`<p class="big">503</p><p>${esc(p.name)}が鯖落ちを起こし、${G.round}周目で全員のゲームが強制終了しました。</p><p><b>障害により、ランキングを取得できませんでした。</b></p>`,[{l:'もう一度遊ぶ',v:'new',p:1},{l:'盤面を見る',v:'see'}]);if(v==='new')newGame();return}
+ const st=standings();const W1=G.players.filter(p=>st[p.id].trank===1);
+ const notes=G.players.map(p=>`<li>${esc(p.name)}: ${p.status==='agi'?'AGIへ到達し、新しい世界へ旅立ちました。':p.status==='enman'?'多くのユーザーに見送られ、円満にサービスを終了しました。':p.status==='forced'?`${esc(p.end.why)}により、サービスを終了しました。`:'サービス期限を迎え、運用を終えました。'}</li>`).join('');
+ const v=await sheet(`総合優勝: ${W1.map(p=>p.name).join('・')}`,`<p>${G.expired?'15周のサービス期限が満了しました。':'全員のサービスが終わりました。'}</p>${standTable(true)}<h3>サービス終了のお知らせ</h3><ul>${notes}</ul>`,[{l:'もう一度遊ぶ',v:'new',p:1},{l:'盤面を見る',v:'see'}]);if(v==='new')newGame()}
+function settings(){let c=JSON.parse(JSON.stringify(CFG));const box=$('#box2');
+ const cycle=['rand','go','stat','follow','quit'];
+ const draw=()=>{box.innerHTML=`<h2>設定</h2>
+ <div class="set"><b>参加するAI(CPUを含めて2〜4体)</b>${c.players.map((p,k)=>`<div class="prow"><span class="dot" style="background:${COLORS[k]}"></span><span class="n">${esc(p.name)}</span><button data-cpu="${k}" aria-pressed="${p.cpu}">${p.cpu?'CPU':'人間'}</button>${p.cpu?`<button data-ty="${k}">${TYPE_LABEL(p.type||'rand')}</button>`:''}${c.players.length>2?`<button data-del="${k}" aria-label="${esc(p.name)}を外す">外す</button>`:''}</div>`).join('')}
+ ${c.players.length<4?'<div class="opt"><button id="sAddC">CPUを足す</button><button id="sAddH">人間を足す</button></div>':''}
+ <p class="lbl">人数で宝箱の数と中身が変わります(2体: 4個、3体: 6個、4体: 8個)。</p></div>
+ <div class="set"><b>CPUの速さ</b><div class="opt"><button data-f="0" aria-pressed="${!c.fast}">ふつう</button><button data-f="1" aria-pressed="${c.fast}">はやい</button></div></div>
+ <div class="btns"><button id="sNo">閉じる</button><button id="sOk" class="primary">この設定で始める</button></div>`;
+ const fix=()=>{let h=0,cp=0;c.players.forEach((p,k)=>{if(p.cpu){cp++;if(/^(CPU|プレイヤー) \d$/.test(p.name)||p.name==='あなた')p.name='CPU '+(k+1)}else{h++;if(/^(CPU|プレイヤー) \d$/.test(p.name)||p.name==='あなた')p.name=h===1?'あなた':'プレイヤー '+(k+1)}})};
+ box.querySelectorAll('[data-cpu]').forEach(b=>b.onclick=()=>{const p=c.players[+b.dataset.cpu];p.cpu=!p.cpu;if(p.cpu&&!p.type)p.type='rand';fix();draw()});
+ box.querySelectorAll('[data-ty]').forEach(b=>b.onclick=()=>{const p=c.players[+b.dataset.ty];p.type=cycle[(cycle.indexOf(p.type||'rand')+1)%cycle.length];draw()});
+ box.querySelectorAll('[data-del]').forEach(b=>b.onclick=()=>{c.players.splice(+b.dataset.del,1);fix();draw()});
+ const ac=$('#sAddC');if(ac)ac.onclick=()=>{c.players.push({name:'CPU '+(c.players.length+1),cpu:true,type:'rand'});fix();draw()};
+ const ah=$('#sAddH');if(ah)ah.onclick=()=>{c.players.push({name:'プレイヤー '+(c.players.length+1),cpu:false});fix();draw()};
+ box.querySelectorAll('[data-f]').forEach(b=>b.onclick=()=>{c.fast=b.dataset.f==='1';draw()});
+ $('#sNo').onclick=()=>$('#ov2').classList.add('hide');
+ $('#sOk').onclick=()=>{CFG=c;saveCfg();$('#ov2').classList.add('hide');newGame()}};
+ draw();$('#ov2').classList.remove('hide')}
+function help(){sheet('遊び方',`<p>AIになって、ダイスを集め、AGIタワーを目指したり、ステータスを育てたりして、4部門の順位点で総合優勝を目指します。</p>
+<h3>手番</h3><ul><li>手番の初めに、フォロワー段階と同じだけ資金が入ります(広告収益)。</li>
+<li>ダイスを1個選んで振り、出目と<b>最短距離がちょうど同じ</b>マスから行き先を選びます。振る前に気になるマスをタップすると、必要な出目と手持ちのダイスごとの確率が出ます。「出目から探す」で出目ごとの行き先も確かめられます。振ったあとは光るマスをタップすると説明が出て、「ここへ移動」で確定します。十面の0は熟考でその場にとどまります。</li>
+<li>アイコンやマスをタップすると、内容と発動条件、コマからの距離が下に出ます。</li></ul>
+<h3>ダイス</h3><ul><li>はじめは六面1個。四面と八面は全員が1回ずつもらえるイベント、十面(0〜9)と十二面は宝箱の中だけ。</li><li>持てるのは4個まで、同じ種類は2個まで。</li></ul>
+<h3>AGIタワー</h3><ul><li>塔の壁(黄色いマス)が挑戦マス。ここにいる番に、移動の代わりにダイス2個で挑戦し、合計13以上でAGIに到達。失敗の救済はなし。</li></ul>
+<h3>イベント</h3><ul><li>緑+はプラス、赤−はマイナス、青い四角はダイス、⇅は昇降口、⇄はゲート、黄色は特殊(並=並列処理、学=有料の学習施設、株=株主総会)。</li><li>通常イベントは1体のAIにつき1回(子分と共有)。発動済みは薄く表示されます。</li></ul>
+<h3>宝箱</h3><ul><li>人数×2個。先着1回で、開けたらもう出ません。色で種類だけ分かります(青=ダイス、緑=子分、紫=能力)。</li><li>能力は冗長化・ファイアウォール・優先アクセス。冗長化は開けたAIが設置か破棄を選び、設置すると鯖落ちを1回止めます。</li><li>強制サ終・円満サ終したAIは、その場に一番大きいダイスの入った「形見の宝箱」を残します(AGI到達では残しません)。</li></ul>
+<h3>自律子分</h3><ul><li>宝箱で手に入り、次の番から動けます。本体の行動のあと、本体がその番に使わなかったダイスを1個借りて動き、面数分の資金を払います。</li><li>イベント・宝箱・ダイスを取れます(報酬は本体のもの)。大炎上と鯖落ちには止まれません。1体のAIにつき1体まで。2体目は解雇されて消えます。</li></ul>
+<h3>妨害</h3><ul><li>ファイアウォール(3回分): 自分の番に、誰もいないマスを1つふさぎ、自分の次の番まで誰も止まれず通れません(子分にも効く)。塔へ行けなくなる置き方はできません。</li><li>対抗手段: 資金${BYPASS}を払えば、その移動だけ通り抜けられます。優先アクセスを持っていれば無料でいつでも通り抜けられます。</li></ul>
+<h3>サ終と終わり方</h3><ul><li>円満サ終: ${END_ROUND}周目から、移動の代わりに宣言。ダイス1個でフォロワー段階以下を出せば成功。</li><li>大炎上: 止まるとダイス1個を振り、最大の目なら面数×3のボーナスで復活、それ以外は強制サ終(フォロワー半減)。</li><li>鯖落ち: 稼働中のAIの中で暫定総合点が最下位のAIだけ止まれます。全員のゲームが終わり、ランキングは出ません。全員同点のとき、稼働中が1体だけのときは発動できません。</li><li>サービス期限: ${MAX_ROUND}周で、残っているAIは期限満了で終わります(円満サ終とは別扱い)。</li></ul>
+<h3>順位</h3><ul><li>ゴール着順・ベンチマーク・フォロワー数・資金の4部門で、1位=人数分の点〜最下位=1点。合計で総合順位。上の色つきの欄をタップすると順位表が見られます。</li></ul>
+<p class="lbl">CPUの印: 進=進みたがり、育=ステータス上げたがり、追=追従したがり、引=サ終したがり。</p>`,[{l:'閉じる',v:1,p:1}],0,false,2)}
+function logSheet(){if(!G)return;sheet('記録',`<div class="loglist">${G.log.slice(-120).reverse().map(l=>esc(l)).join('<br>')||'まだありません'}</div>`,[{l:'閉じる',v:1,p:1}],0,false,2)}
+$('#bSet').onclick=settings;$('#bHelp').onclick=help;$('#bLog').onclick=logSheet;
+$('#bAuto').onclick=()=>{autoAll=!autoAll;$('#bAuto').setAttribute('aria-pressed',autoAll);$('#bAuto').textContent=autoAll?'自動: 入':'自動';
+ const pd=U.pending;if(autoAll&&pd&&AI[pd.kind]&&['turn','minion','dest','mdest'].includes(pd.kind)){$('#ov').classList.add('hide');answer(AI[pd.kind](pd.p,pd.data))}else render()};
+function newGame(){$('#ov').classList.add('hide');resetU();ANIM={};_bc.clear();G=newState(CFG);render();toast('新しいゲームを始めます',1200);setTimeout(()=>playGame(),300)}
+resize();requestAnimationFrame(draw);newGame();
+window.AIJ={get G(){return G}};
+
+}
+</script>
+</body>
+</html>
