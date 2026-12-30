@@ -166,7 +166,9 @@ const kind=i=>{const f=F[i];return f.n[2]===1?(f.v[2]===0?'floor':'roof'):'wall'
 // ===== 配置 =====
 const START=0;
 const ROOF=new Set([68,72,80,81]);               // AGIタワーの屋上(挑戦に成功した時だけ行ける)
-const CHAL=new Set([64,65,66,67,69,70,71,79]);   // 塔の壁 = 挑戦マス
+const CHAL=new Set([69,79]);                      // AGIタワーの入口(挑) = 入場試験を受けるマス。南の床側と西の二階側に1か所ずつ
+const LANE=[64,65,70,71,67,66];                   // 塔の登り道(1〜6段目)。入場試験に合格したAIだけが進む
+const LANE_SET=new Set(LANE);
 const FIRE=21,CRASH=73;
 const LINK={5:63,63:5,46:12,12:46};              // 昇降口(5⇔63)とゲート(46⇔12)
 const CHEST_SPOTS=[29,40,54,9,77,35,47,17];       // 先頭から 2体:4 / 3体:6 / 4体:8 か所を使う
@@ -199,7 +201,7 @@ const ITEM={d10:{k:'dice',n:'十面ダイス'},d12:{k:'dice',n:'十二面ダイ�
  redund:{k:'ability',n:'冗長化'},fw:{k:'ability',n:'ファイアウォール(3回分)'},prio:{k:'ability',n:'優先アクセス'}};
 const CHEST_KIND={dice:'ダイス',minion:'子分',ability:'能力'};
 const isLinkSq=i=>LINK[i]!==undefined;
-const isBlankSq=i=>!EV[i]&&!isLinkSq(i)&&i!==FIRE&&i!==CRASH&&!ROOF.has(i)&&!CHAL.has(i)&&i!==START&&!CHEST_SPOTS.includes(i);
+const isBlankSq=i=>!EV[i]&&!isLinkSq(i)&&i!==FIRE&&i!==CRASH&&!ROOF.has(i)&&!CHAL.has(i)&&!LANE_SET.has(i)&&i!==START&&!CHEST_SPOTS.includes(i);
 
 // ===== ダイス =====
 const DICE={d4:{n:'四面',lo:1,hi:4,f:4},d6:{n:'六面',lo:1,hi:6,f:6},d8:{n:'八面',lo:1,hi:8,f:8},d10:{n:'十面',lo:0,hi:9,f:10},d12:{n:'十二面',lo:1,hi:12,f:12}};
@@ -212,7 +214,8 @@ const pTower=(a,b)=>{const pb=probs([a,b]);let s=0;for(const v in pb)if(+v>=13)s
 const STATIC=[];
 function bfsRaw(s,blocked){const d=new Array(N).fill(-1),par=new Array(N).fill(-1);d[s]=0;const q=[s];
  for(let h=0;h<q.length;h++){const u=q[h];for(const w of F[u].adj)if(d[w]<0&&!blocked.has(w)){d[w]=d[u]+1;par[w]=u;q.push(w)}}return{d,par}}
-for(let i=0;i<N;i++)STATIC.push(bfsRaw(i,ROOF).d);
+const TOWER_BLOCK=new Set([...ROOF,...LANE]); // 屋上と登り道は通常の移動では入れない
+for(let i=0;i<N;i++)STATIC.push(bfsRaw(i,TOWER_BLOCK).d);
 const towerDist=i=>{let m=99;for(const c of CHAL){const v=STATIC[i][c];if(v>=0&&v<m)m=v}return CHAL.has(i)?0:m};
 
 // ===== ルール本体 =====
@@ -220,6 +223,7 @@ const COLORS=['#ff5a3c','#2f7bff','#18a058','#a35cff'];
 const TYPES={go:'進みたがり',stat:'ステータス上げたがり',follow:'追従したがり',quit:'サ終したがり'};
 const TYPE_MARK={go:'進',stat:'育',follow:'追',quit:'引',bal:'自'};
 const MAX_ROUND=15,START_MONEY=30,SEAT_BONUS=5,END_ROUND=6,BYPASS=10,TRAIN_COST=10,FW_CHARGES=3;
+const EXAM=13,STAY_MAX=2,STAY_ROLL=4; // 入場試験の合格ライン/入口に続けていられる手番の終わりの回数/居残り抽選(六面でこの数以上なら残れる)
 const STATUS_NAME={run:'稼働中',agi:'AGI到達',enman:'円満サ終',forced:'強制サ終',expire:'期限満了'};
 let G=null,autoAll=false;
 const isAuto=p=>p.cpu||autoAll;
@@ -242,28 +246,49 @@ function newState(cfg){
  const players=cfg.players.map((q,i)=>({id:i,name:q.name,cpu:q.cpu,
   type:q.cpu?(!q.type||q.type==='rand'?pick(Object.keys(TYPES)):q.type):'bal',typeSet:q.cpu?(q.type||'rand'):'',
   col:COLORS[i],pos:START,dice:[mkDie('d6')],bm:0,fl:0,money:START_MONEY+SEAT_BONUS*i,status:'run',end:null,
-  used:new Set(),minion:null,fw:0,prio:false,fx:{},parallel:0,tries:0}));
+  used:new Set(),minion:null,fw:0,prio:false,fx:{},parallel:0,tries:0,lane:0,stayK:0}));
  const spots=CHEST_SPOTS.slice(0,2*n),items=shuffle(CHEST_SET[n].slice()),chests={};
  spots.forEach((s,i)=>chests[s]={item:items[i],open:false});
- return{id:Math.random(),n,players,cur:0,round:1,fw:[],fwVer:0,redund:false,chests,agiCount:0,endSeq:0,over:false,result:null,log:[]};
+ return{id:Math.random(),n,players,cur:0,round:1,opened:[],fw:[],fwVer:0,redund:false,chests,agiCount:0,endSeq:0,over:false,result:null,log:[]};
 }
 
 // ----- 距離(妨害で通れないマスを除いて毎回計算) -----
-function blockedSet(ign){const s=new Set(ROOF);if(!ign)for(const f of G.fw)s.add(f.sq);return s}
+function blockedSet(ign){const s=new Set(TOWER_BLOCK);if(!ign)for(const f of G.fw)s.add(f.sq);return s}
 const _bc=new Map();
 function bfs(src,ign){const k=src+'|'+(ign?1:0)+'|'+G.fwVer+'|'+G.id;let r=_bc.get(k);if(!r){if(_bc.size>500)_bc.clear();r=bfsRaw(src,blockedSet(ign));_bc.set(k,r)}return r}
 function pathTo(a,b,ign){const {par}=bfs(a,ign);const p=[b];while(p[0]!==a&&p.length<60)p.unshift(par[p[0]]);return p}
 const isFw=sq=>G.fw.some(f=>f.sq===sq);
 function canStop(sq,p,minion){
- if(ROOF.has(sq)||isFw(sq))return false;
+ if(ROOF.has(sq)||LANE_SET.has(sq)||isFw(sq))return false;
  if(minion&&(sq===FIRE||sq===CRASH))return false;
  if(sq===CRASH&&!crashEligible(p))return false;
  return true}
 function ring(src,r,p,minion,ign){if(r<=0)return[];const d=bfs(src,ign).d,o=[];for(let j=0;j<N;j++)if(d[j]===r&&canStop(j,p,minion))o.push(j);return o}
 const posOf=(p,minion)=>minion?p.minion.pos:p.pos;
 
+// 塔への近さ(登り道にいれば段数が大きいほど近い。小さいほど近い)
+const towerProg=p=>p.lane?-p.lane:towerDist(p.pos);
+// ----- 宝箱の公開情報 -----
+const chestKind=ch=>DICE[ch.item]?'dice':ITEM[ch.item].k;
+const itemName=it=>DICE[it]?DICE[it].n+'ダイス':ITEM[it].n;
+// 通常宝箱(形見を除く)のうち、まだ開いていない箱の中身の内訳。最初の内訳(人数で決まる)から開いた箱の中身を引くだけなので、誰でも同じ情報になる
+function chestPool(kind){const all=CHEST_SET[G.n].filter(it=>(DICE[it]?'dice':ITEM[it].k)===kind);
+ for(const it of G.opened){const k=all.indexOf(it);if(k>=0)all.splice(k,1)} // 開いた通常箱の記録は盤面とは別に持つ(形見が同じ場所に出ても消えない)
+ return all}
+// ----- 塔の入口(挑)の占有 -----
+function occupants(sq,mover,mm){const o=[];for(const q of G.players){if(q.status!=='run')continue;
+ if(!q.lane&&q.pos===sq&&!(q===mover&&!mm))o.push({p:q,minion:false});if(q.minion&&q.minion.pos===sq&&!(q===mover&&mm))o.push({p:q,minion:true})}return o}
+const isOcc=j=>G.players.some(q=>q.status==='run'&&((!q.lane&&q.pos===j)||(q.minion&&q.minion.pos===j)));
+// 退く先: イベント・宝箱・ゲート・炎上・鯖落ち・入口・塔・妨害のない空きマスで、いちばん近いところ。近さが同じなら誰もいないマスを先に。ふつうのマスは何体でも止まれるので、行き先がなくなることはない
+const safeSq=j=>!EV[j]&&!isLinkSq(j)&&j!==FIRE&&j!==CRASH&&!ROOF.has(j)&&!LANE_SET.has(j)&&!CHAL.has(j)&&!(G.chests[j]&&!G.chests[j].open)&&!isFw(j);
+function evictTo(from){return[...Array(N).keys()].filter(j=>safeSq(j)&&STATIC[from][j]>0).sort((a,b)=>STATIC[from][a]-STATIC[from][b]||isOcc(a)-isOcc(b)||a-b)[0]}
+async function evict(p,minion,why){const from=posOf(p,minion),to=evictTo(from);if(to===undefined)return;
+ await IO.jump(p,minion,from,to);if(minion){p.minion.pos=to;p.minion.stayK=0}else{p.pos=to;p.stayK=0}
+ log(`${pname(p,minion)}が入口から退いた(${why})`);await IO.say(`${pname(p,minion)}は入口から近くのマスへ退いた(${why})`,1800)}
+// 稼働を終えたAIのファイアウォールは、その時点で本人の分だけ外す(次の自分の番が来ないため)
+function clearFw(p){if(G.fw.some(f=>f.owner===p.id)){G.fw=G.fw.filter(f=>f.owner!==p.id);G.fwVer++;log(`${p.name}のファイアウォールが外れた`)}}
 // ----- 順位 -----
-function goalKey(p){if(p.status==='agi')return[0,p.end.order];if(p.status==='enman')return[1,p.end.dist];if(p.status==='forced')return[3,-p.end.seq];return[2,towerDist(p.pos)]}
+function goalKey(p){if(p.status==='agi')return[0,p.end.order];if(p.status==='enman')return[1,p.end.dist];if(p.status==='forced')return[3,-p.end.seq];return[2,towerProg(p)]}
 const CATS={goal:'ゴール着順',bm:'ベンチマーク',fl:'フォロワー数',money:'資金'};
 function standings(){const P=G.players,n=P.length,res={};
  const val={goal:goalKey,bm:p=>p.bm,fl:p=>p.fl,money:p=>p.money};
@@ -287,6 +312,7 @@ async function runTurn(){
  const inc=tier(p);p.money+=inc;
  const fx=p.fx;p.fx={};
  await IO.turnStart(p,inc);
+ const bStart=!p.lane&&CHAL.has(p.pos)?p.pos:-1,mStart=p.minion&&CHAL.has(p.minion.pos)?p.minion.pos:-1;
  const used=new Set();let fwDone=false,act;
  for(;;){act=await decide('turn',p,{fx,fwDone});
   if(act.t==='fw'&&!fwDone&&p.fw>0&&fwLegal(act.sq)){placeFw(p,act.sq);fwDone=true;await IO.say(`${p.name}がファイアウォールを置いた(次の${p.name}の番まで通れない)`,1600);continue}
@@ -296,8 +322,10 @@ async function runTurn(){
  else if(act.t==='end')await doEnd(p,act.die,used);
  else await doMove(p,act,fx,used);
  if(G.over)return;
+ if(p.status==='run'&&!p.lane&&bStart>=0&&p.pos===bStart){p.stayK=(p.stayK||0)+1;if(p.stayK>STAY_MAX)await evict(p,false,`続けていられるのは${STAY_MAX}回まで`)}
  if(p.status==='run'&&p.minion&&p.minion.ready)await minionPhase(p,used);
  if(G.over)return;
+ if(p.status==='run'&&p.minion&&mStart>=0&&p.minion.pos===mStart){p.minion.stayK=(p.minion.stayK||0)+1;if(p.minion.stayK>STAY_MAX)await evict(p,true,`続けていられるのは${STAY_MAX}回まで`)}
  advance();
 }
 async function doMove(p,act,fx,used){
@@ -309,8 +337,16 @@ async function doMove(p,act,fx,used){
  if(fx.slow){v=Math.max(0,v-2);txt+=' −2'}
  await IO.rolled(p,false,keys,v,txt);
  log(`${p.name}: ${keys.map(k=>DICE[k].n).join('+')}で${v}`);
+ if(p.lane){await climbStep(p,v);return}
  await moveStep(p,false,v,keys.length===1&&keys[0]==='d10'&&vals[0]===0);
 }
+// 登り道: ダイスの数だけ登る。6段目を越える出目なら、余っても屋上で止まる(AGI到達)。追い越しあり、ほかのコマに止められない
+async function climbStep(p,v){
+ if(v<=0){await IO.say(`${p.name}は登り道でとどまった`);return}
+ const to=p.lane+v;
+ if(to>LANE.length){await IO.walk(p,false,LANE.slice(p.lane-1));p.pos=LANE[LANE.length-1];await reachAGI(p);return}
+ await IO.walk(p,false,LANE.slice(p.lane-1,to));p.lane=to;p.pos=LANE[to-1];log(`${p.name}が塔を${v}段登った(${to}/${LANE.length})`);
+ await IO.say(`${p.name}は塔を${v}段登った(${to}/${LANE.length}段目)`,1300)}
 async function moveStep(p,minion,v,think){
  const pos=posOf(p,minion),who=pname(p,minion);
  if(v<=0){await IO.say(think?`${who}は熟考してその場にとどまった`:`${who}はその場にとどまった`);return}
@@ -329,6 +365,7 @@ async function moveStep(p,minion,v,think){
 }
 async function land(p,minion,sq){
  const who=pname(p,minion);
+ if(CHAL.has(sq)){for(const q of occupants(sq,p,minion))await evict(q.p,q.minion,`${who}に押し出された`);if(minion)p.minion.stayK=0;else p.stayK=0}
  if(isLinkSq(sq)){const to=LINK[sq];await IO.say(sq===5||sq===63?`${who}は昇降口で${sq===5?'二階へ上がる':'床へ下りる'}`:`${who}はゲートを通ってワープ`,1300);await IO.jump(p,minion,sq,to);if(minion)p.minion.pos=to;else p.pos=to;return}
  const ch=G.chests[sq];
  if(ch&&!ch.open){await openChest(p,minion,sq,ch);return}
@@ -341,7 +378,7 @@ async function land(p,minion,sq){
   if(p.used.has(sq)){await IO.say(`${e.n}は${p.name}がもう発動済み`);return}
   if(e.die){await IO.event(p,minion,sq,e);const r=await gainDie(p,e.die);if(r!=='kind')p.used.add(sq);return}
   p.used.add(sq);e.f(p,minion);log(`${who}: ${e.n}(${e.t})`);await IO.event(p,minion,sq,e);return}
- if(CHAL.has(sq)&&!minion)await IO.say(`${who}はAGIタワーの挑戦マスに着いた。次の番から挑戦できる`,1800);
+ if(CHAL.has(sq))await IO.say(minion?`${who}がAGIタワーの入口を押さえた(子分は受験できない)`:`${who}はAGIタワーの入口に着いた。次の番に入場試験を受けられる`,1800);
 }
 async function gainDie(p,k){
  if(p.dice.filter(d=>d.k===k).length>=2){await IO.say(`${p.name}は${DICE[k].n}を2個持っているので受け取れなかった`);return'kind'}
@@ -350,13 +387,13 @@ async function gainDie(p,k){
  if(p.dice.length>4){let id=await decide('discard',p,{});if(!dieById(p,id))id=p.dice[0].id;const g=dieById(p,id);p.dice=p.dice.filter(d=>d.id!==id);log(`${p.name}は${DICE[g.k].n}を捨てた`);await IO.say(`${p.name}は${DICE[g.k].n}を捨てた`)}
  return'ok'}
 async function openChest(p,minion,sq,ch){
- ch.open=true;ch.by=p.id;const it=ch.item,who=pname(p,minion);
+ ch.open=true;ch.by=p.id;const it=ch.item,who=pname(p,minion);if(!ch.memento)G.opened.push(it); // 開けた時点で一度だけ数える(中身を受け取れなくても)
  const name=DICE[it]?DICE[it].n+'ダイス':ITEM[it].n;
  log(`${who}が${ch.memento?ch.from+'の形見の':''}宝箱を開けた: ${name}`);
  await IO.chest(p,minion,sq,ch,name);
  if(DICE[it]){await gainDie(p,it);return}
  if(it==='minion'){if(p.minion){log(`2体目の子分は解雇された`);await IO.say(`${p.name}は子分をもう持っているので、2体目は解雇されて消えた`,2000)}
-  else{p.minion={pos:posOf(p,minion),ready:false};await IO.say(`${p.name}の子分が加わった。次の番から動ける`,2000)}return}
+  else{p.minion={pos:posOf(p,minion),ready:false,stayK:0};await IO.say(`${p.name}の子分が加わった。次の番から動ける`,2000)}return}
  if(it==='redund'){const c=await decide('redund',p,{});if(c==='install'){G.redund=true;log(`${p.name}が冗長化を設置した`);await IO.say(`${p.name}が冗長化を設置した。鯖落ちを1回止める`,2000)}else{log(`${p.name}が冗長化を破棄した`);await IO.say(`${p.name}が冗長化を破棄した`,1800)}return}
  if(it==='fw'){p.fw+=FW_CHARGES;await IO.say(`${p.name}がファイアウォールを手に入れた(${FW_CHARGES}回分)`,1800);return}
  if(it==='prio'){p.prio=true;G.fwVer++;await IO.say(`${p.name}が優先アクセスを手に入れた。妨害を無料で通り抜けられる`,2000);return}
@@ -380,11 +417,11 @@ async function crash(p){
 }
 function dropMemento(p){
  if(!p.dice.length)return;const big=p.dice.reduce((a,b)=>DICE[b.k].f>=DICE[a.k].f?b:a);
- const ok=j=>!EV[j]&&!isLinkSq(j)&&j!==FIRE&&j!==CRASH&&!ROOF.has(j)&&!(G.chests[j]&&!G.chests[j].open)&&!isFw(j);
+ const ok=j=>!EV[j]&&!isLinkSq(j)&&j!==FIRE&&j!==CRASH&&!ROOF.has(j)&&!LANE_SET.has(j)&&!(G.chests[j]&&!G.chests[j].open)&&!isFw(j);
  let s=p.pos;if(!ok(s)){const c=[...Array(N).keys()].filter(ok).sort((a,b)=>STATIC[p.pos][a]-STATIC[p.pos][b]);s=c[0]}
  if(s===undefined)return;G.chests[s]={item:big.k,open:false,memento:true,from:p.name};log(`${p.name}の形見の宝箱(${DICE[big.k].n})が出た`);return s}
 async function forcedEnd(p,why,v){
- p.status='forced';p.fl=Math.floor(p.fl/2);p.end={seq:++G.endSeq,why};const m=p.minion;p.minion=null;const s=dropMemento(p);
+ p.status='forced';clearFw(p);p.fl=Math.floor(p.fl/2);p.end={seq:++G.endSeq,why};const m=p.minion;p.minion=null;const s=dropMemento(p);
  log(`${p.name}が強制サ終(${why})`);
  await IO.big(p,'強制サ終',`${v!==undefined?`<p class="big">${v}</p>`:''}<p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は${esc(why)}により、サービスを終了しました。フォロワーは半分になりました。ご利用ありがとうございました。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`);
 }
@@ -392,21 +429,26 @@ async function doEnd(p,id,used){
  if(G.round<END_ROUND||!dieById(p,id)){await IO.say('まだサ終宣言はできません');return}
  used.add(id);const d=dieById(p,id),v=rollDie(d.k),t=tier(p);
  await IO.rolled(p,false,[d.k],v,''+v);
- if(v<=t){p.status='enman';p.end={dist:towerDist(p.pos),seq:++G.endSeq};p.minion=null;const s=dropMemento(p);log(`${p.name}が円満サ終`);
+ if(v<=t){p.status='enman';clearFw(p);p.end={dist:towerProg(p),seq:++G.endSeq};p.lane=0;p.minion=null;const s=dropMemento(p);log(`${p.name}が円満サ終`);
   await IO.big(p,'円満サ終',`<p class="big">${v} ≦ ${t}</p><p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は多くのユーザーに見送られ、惜しまれつつサービスを終了しました。これまでのご愛顧に感謝いたします。</p>${s!==undefined?'<p>その場に形見の宝箱が残りました。</p>':''}`)}
  else{log(`${p.name}のサ終宣言は失敗(${v}>${t})`);await IO.say(`${p.name}のサ終宣言: ${v}はフォロワー段階${t}より大きい。ユーザーに引き止められた`,2200)}
 }
+// 入場試験: 入口にいる番に、移動の代わりにダイス2個。合計13以上で合格し、入口を空けて登り道の1段目へ。不合格なら居残り抽選
 async function doTower(p,pair,used){
  const ds=(pair||[]).map(id=>dieById(p,id)).filter(Boolean);
- if(ds.length!==2||!CHAL.has(p.pos)||ds[0].id===ds[1].id){await IO.say('挑戦できません');return}
+ if(ds.length!==2||!CHAL.has(p.pos)||p.lane||ds[0].id===ds[1].id){await IO.say('入場試験を受けられません');return}
  ds.forEach(d=>used.add(d.id));const vs=ds.map(d=>rollDie(d.k)),s=vs[0]+vs[1];p.tries++;
  await IO.rolled(p,false,ds.map(d=>d.k),s,vs.join('+'));
- if(s>=13){p.status='agi';p.end={order:++G.agiCount};p.minion=null;
-  const roof=[...ROOF].find(r=>!G.players.some(q=>q!==p&&q.status==='agi'&&q.pos===r))??68;
-  await IO.jump(p,false,p.pos,roof);p.pos=roof;log(`${p.name}がAGIに到達(${p.end.order}番目)`);
-  await IO.big(p,'AGIへの道へ!',`<p class="big">${s}</p><p><b>サービス終了のお知らせ</b><br>${esc(p.name)}はAGIへ到達し、新しい世界へ旅立ちました(${p.end.order}番目)。持ち物ごと旅立ったので形見は残りません。</p>`)}
- else{log(`${p.name}のAGI挑戦は失敗(${s})`);await IO.say(`${p.name}のAGI挑戦: 合計${s}。13に届かなかった`,2000)}
-}
+ if(s>=EXAM){const from=p.pos;log(`${p.name}が入場試験に合格(${s})`);await IO.say(`${p.name}は入場試験に合格(合計${s})。塔の登り道へ`,1800);
+  await IO.jump(p,false,from,LANE[0]);p.pos=LANE[0];p.lane=1;p.stayK=0;return}
+ const r=rollDie('d6'),stay=r>=STAY_ROLL;log(`${p.name}の入場試験は不合格(${s})。居残り抽選${r}`);
+ await IO.say(`${p.name}の入場試験: 合計${s}で不合格。居残り抽選は${r}で${stay?'居残り':'退去'}(${STAY_ROLL}以上で居残り)`,2400);
+ if(!stay)await evict(p,false,'居残り抽選に外れた')}
+async function reachAGI(p){
+ p.status='agi';clearFw(p);p.end={order:++G.agiCount};p.lane=0;p.minion=null;
+ const roof=[...ROOF].find(r=>!G.players.some(q=>q!==p&&q.status==='agi'&&q.pos===r))??68;
+ await IO.jump(p,false,p.pos,roof);p.pos=roof;log(`${p.name}がAGIに到達(${p.end.order}番目)`);
+ await IO.big(p,'AGIへの道へ!',`<p><b>サービス終了のお知らせ</b><br>${esc(p.name)}は塔を登りきってAGIへ到達し、新しい世界へ旅立ちました(${p.end.order}番目)。持ち物ごと旅立ったので形見は残りません。</p>`)}
 async function minionPhase(p,used){
  const avail=p.dice.filter(d=>!used.has(d.id));
  const act=await decide('minion',p,{avail});
@@ -422,10 +464,10 @@ function shareholders(p){
  else for(const q of L)if(q!==p){const g=Math.min(10,q.money);add(q,'money',-g);add(p,'money',g)}}
 // ----- 妨害 -----
 function fwLegal(sq){
- if(ROOF.has(sq)||isFw(sq))return false;
+ if(ROOF.has(sq)||LANE_SET.has(sq)||isFw(sq))return false;
  for(const q of running()){if(q.pos===sq||(q.minion&&q.minion.pos===sq))return false}
  const bl=blockedSet(false);bl.add(sq);
- for(const q of running())for(const s of [q.pos,q.minion&&q.minion.pos]){if(s==null||CHAL.has(s))continue;const d=bfsRaw(s,bl).d;if(![...CHAL].some(c=>d[c]>0&&!bl.has(c)))return false}
+ for(const q of running())for(const s of [q.lane?null:q.pos,q.minion&&q.minion.pos]){if(s==null||CHAL.has(s))continue;const d=bfsRaw(s,bl).d;if(![...CHAL].some(c=>d[c]>0&&!bl.has(c)))return false}
  return true}
 function placeFw(p,sq){G.fw.push({sq,owner:p.id});p.fw--;G.fwVer++;log(`${p.name}がファイアウォールを置いた`)}
 // ----- 手番の交代・終了 -----
@@ -434,7 +476,7 @@ function advance(){
  let n=G.cur;
  for(let k=0;k<20;k++){n=(n+1)%G.players.length;if(n===0){G.round++;if(G.round>MAX_ROUND){expireAll();return}}if(G.players[n].status==='run'){G.cur=n;return}}
  G.over=true;G.result='normal'}
-function expireAll(){G.round=MAX_ROUND;for(const p of running()){p.status='expire';p.end={dist:towerDist(p.pos)};p.minion=null}log('サービス期限(15周)が満了');G.over=true;G.result='normal';G.expired=true}
+function expireAll(){G.round=MAX_ROUND;for(const p of running()){p.status='expire';p.end={dist:towerProg(p)};p.minion=null}log('サービス期限(15周)が満了');G.over=true;G.result='normal';G.expired=true}
 async function playGame(){const gid=G.id;await IO.render();while(!G.over){await runTurn();if(!G||G.id!==gid)return;await IO.render()}if(G.id===gid)await IO.results()}
 
 // ===== CPUの思考(次の1手だけ考える) =====
@@ -450,9 +492,17 @@ function goodies(p,minion){const o=[];
  for(const s in G.chests){const c=G.chests[s];if(!c.open&&!isFw(+s))o.push(+s)}
  for(const s in EV){const e=EV[s],i=+s;if(p.used.has(i)||isFw(i))continue;if(e.c==='plus'||(e.c==='dice'&&p.dice.filter(d=>d.k===e.die).length<2))o.push(i)}
  return o}
+// 宝箱の価値は公開情報だけで見る: 通常箱は「その色の残りの中身」の平均、形見は中身そのもの。隠れた中身は使わない
+function itemVal(p,it){const t=p.type;
+ if(DICE[it]){const has=p.dice.filter(d=>d.k===it).length;if(has>=2)return 1;let v=it==='d12'?10:8;if(t==='go')v*=1.4;if(t==='quit')v*=.6;return v}
+ if(it==='minion'){let v=p.minion?3:9;if(t==='stat')v*=1.4;if(t==='quit')v*=.5;return v}
+ if(it==='redund')return t==='quit'||t==='follow'?6:5;
+ if(it==='fw')return t==='follow'?7:5;
+ return 5}
+function chestVal(p,ch){if(ch.memento)return itemVal(p,ch.item);const pool=chestPool(chestKind(ch));if(!pool.length)return 0;return pool.reduce((a,it)=>a+itemVal(p,it),0)/pool.length}
 function sqVal(p,sq,minion,ctx){
  const t=p.type;let v=0;const ch=G.chests[sq];
- if(ch&&!ch.open){const k=DICE[ch.item]?'dice':ITEM[ch.item].k;let b=k==='dice'?9:k==='minion'?(p.minion?4:8):6;if(t==='stat')b*=1.4;if(t==='quit')b*=.6;if(t==='follow'&&ctx.tg&&STATIC[sq][ctx.tg.pos]<=4)b*=1.4;v+=b}
+ if(ch&&!ch.open){let b=chestVal(p,ch);if(t==='follow'&&ctx.tg&&STATIC[sq][ctx.tg.pos]<=4)b*=1.4;v+=b}
  else if(sq===FIRE)v-=minion?99:(t==='quit'?9:14);
  else if(sq===CRASH)v+=ctx.crash?80:-99;
  else if(EV[sq]){const e=EV[sq];
@@ -469,7 +519,8 @@ function sqVal(p,sq,minion,ctx){
   if(ctx.gd.length){let m=99;for(const g of ctx.gd)if(g!==land)m=Math.min(m,STATIC[land][g]);if(m<99)v-=(ctx.ready?.3:.6)*m}
   if(t==='follow'&&ctx.tg)v-=1.0*STATIC[land][ctx.tg.pos];
   if(ctx.crash)v-=1.5*STATIC[land][CRASH];
- }else if(ctx.gd.length){let m=99;for(const g of ctx.gd)if(g!==land)m=Math.min(m,STATIC[land][g]);if(m<99)v-=.5*m}
+ }else{if(CHAL.has(land)){const opp=running().some(q=>q!==p&&!q.lane&&bestPair(q).prob>0);if(opp)v+=t==='stat'?2:t==='go'?6:4} // 子分の場所取り
+  if(ctx.gd.length){let m=99;for(const g of ctx.gd)if(g!==land)m=Math.min(m,STATIC[land][g]);if(m<99)v-=.5*m}}
  return v}
 function mkCtx(p,minion){return{ready:bestPair(p).prob>0,gd:goodies(p,minion),tg:p.type==='follow'?followTarget(p):null,crash:!minion&&wantsCrash(p)}}
 function bestOf(p,cands,minion,ctx){let b=null,bv=-1e9;for(const c of cands){const v=sqVal(p,c,minion,ctx)+Math.random()*.4;if(v>bv){bv=v;b=c}}return{sq:b,v:bv}}
@@ -481,7 +532,7 @@ function fwChoice(p){
  const R=running().filter(q=>q!==p);if(!R.length)return-1;
  let tg=p.type==='follow'?followTarget(p):null;
  if(!tg){const st=standings();tg=R.reduce((a,b)=>(st[b.id].total-towerDist(b.pos)*.3)>(st[a.id].total-towerDist(a.pos)*.3)?b:a)}
- if(CHAL.has(tg.pos)||tg.prio)return-1;
+ if(CHAL.has(tg.pos)||tg.prio||tg.lane)return-1;
  const base=blockedSet(false),d0=bfsRaw(tg.pos,base).d,cd=s=>{let m=99;for(const c of CHAL)if(s[c]>=0&&s[c]<m)m=s[c];return m};
  const b0=cd(d0);if(b0>9&&p.type!=='follow')return-1;
  let best=-1,bg=1;for(let j=0;j<N;j++){if(d0[j]<1||d0[j]>7||!fwLegal(j))continue;const bl=new Set(base);bl.add(j);const g=cd(bfsRaw(tg.pos,bl).d)-b0+(G.chests[j]&&!G.chests[j].open?1:0)+(j===CRASH&&crashEligible(tg)?3:0);if(g>bg){bg=g;best=j}}
@@ -490,6 +541,9 @@ const AI={
  turn(p,{fx,fwDone}){
   if(!fwDone&&p.fw>0){const s=fwChoice(p);if(s>=0)return{t:'fw',sq:s}}
   const t=p.type,bp=bestPair(p);
+  if(p.lane){ // 登り道: 平均の大きいダイスで登る。並列処理券があれば2個
+   const ds=fx.small?p.dice.filter(d=>DICE[d.k].f===Math.min(...p.dice.map(x=>DICE[x.k].f))):p.dice.slice();const mean=d=>(DICE[d.k].lo+DICE[d.k].hi)/2;ds.sort((a,b)=>mean(b)-mean(a));
+   if(p.parallel>0&&ds.length>=2&&!fx.small&&LANE.length-p.lane+1>mean(ds[0]))return{t:'move',two:[ds[0].id,ds[1].id]};return{t:'move',die:ds[0].id}}
   if(CHAL.has(p.pos)&&bp.prob>0){let go=t==='go'||t==='bal'||bp.prob>=.3||G.round>=10;if(t==='follow'){const tg=followTarget(p);if(!tg||tg.status!=='run'||G.round>=8)go=true}if(t==='quit'&&bp.prob<.4&&G.round<12)go=false;if(go)return{t:'tower',pair:bp.pair}}
   if(G.round>=END_ROUND){const e=endChoice(p);let w=false;
    if(t==='quit')w=e.prob>=.5||G.round>=10;
@@ -611,7 +665,7 @@ function draw(t){requestAnimationFrame(draw);if(!VW||!G)return;const dt=Math.min
  for(let i=0;i<N;i++){const f=F[i];if(!vis(f.n))continue;const q=FQ[i].map(p=>pr(p,K,ox,oy));const d=q.reduce((s,p)=>s+p[2],0)/4;
   VISF.push({i,q,d});
   items.push({d,fn:()=>{let col=shadeCol(f.n,baseOf(i),dark);
-   if(ROOF.has(i))col=dark?'#4a3f18':'#ffe08a';else if(CHAL.has(i))col=dark?'#3b3420':'#fff1c4';else if(i===START)col=dark?'#20323a':'#d7f0ff';
+   if(ROOF.has(i))col=dark?'#4a3f18':'#ffe08a';else if(CHAL.has(i))col=dark?'#3b3420':'#fff1c4';else if(LANE_SET.has(i))col=dark?'#33302a':'#efe4c8';else if(i===START)col=dark?'#20323a':'#d7f0ff';
    poly(q,col,dark?'rgba(255,255,255,.10)':'rgba(0,0,0,.13)');
    if(fwS.has(i)){poly(q,'rgba(208,52,44,.55)','#d0342c',2);bricks(q)}
    if(plc.has(i))poly(q,`rgba(140,80,230,${.25+.25*pulse})`,'#8a4fd8',2);
@@ -660,10 +714,11 @@ function flag(c,K,dark){const s=K*.5;ctx.strokeStyle=dark?'#ccc':'#444';ctx.line
 const CHEST_COL={dice:'#3d7bd9',minion:'#2e9e5b',ability:'#8a4fd8',memento:'#6b7686'};
 function iconOf(i,me){
  const ch=G.chests[i];
- if(ch)return{t:'chest',open:ch.open,col:ch.memento?CHEST_COL.memento:CHEST_COL[DICE[ch.item]?'dice':ITEM[ch.item].k],mem:ch.memento};
+ if(ch&&!ch.open)return{t:'chest',open:ch.open,col:ch.memento?CHEST_COL.memento:CHEST_COL[DICE[ch.item]?'dice':ITEM[ch.item].k],mem:ch.memento};
  if(i===FIRE)return{t:'fire'};if(i===CRASH)return{t:'crash',ok:me&&crashEligible(me)};
  if(isLinkSq(i))return{t:'badge',bg:'#4b5bd6',s:i===5||i===63?'⇅':'⇄'};
  if(CHAL.has(i))return{t:'badge',bg:'#6b3f00',s:'挑',dice:true,chal:true};
+ if(LANE_SET.has(i))return{t:'badge',bg:'#9a7a3a',s:''+(LANE.indexOf(i)+1),dice:true,lane:true};
  const e=EV[i];if(e){const used=me&&me.used.has(i)&&!e.repeat;
   const s=e.c==='plus'?'+':e.c==='minus'?'−':e.c==='dice'?(e.die==='d4'?'4':'8'):i===26?'並':i===34?'学':'株';
   return{t:'badge',bg:{plus:'#1a9e4a',minus:'#d0342c',dice:'#2f7bff',special:'#c08a00'}[e.c],s,used,dice:e.c==='dice'}}
@@ -718,7 +773,7 @@ function evInfo(i,e,p){let s=`<b>${CATN[e.c]}: ${e.n}</b>。${e.t}。`;
 // 「今回振って、そのマスを移動先に選べる確率」。moveStep と同じ ring で数える。0・熟考・その場は数えない
 const pct=x=>(Math.round(x*1000)/10).toFixed(1)+'%';
 function hitP(keys,pos,i,p,minion,ign){const pb=probs(keys);let s=0;for(const r in pb){const v=eff(+r);if(v>0&&ring(pos,v,p,minion,ign).includes(i))s+=pb[r]}return s}
-function stopWhy(i,p,minion){if(ROOF.has(i))return'屋上は挑戦に成功した時だけ行ける';if(isFw(i))return'ファイアウォールでふさがれている';
+function stopWhy(i,p,minion){if(ROOF.has(i))return'屋上は塔を登りきった時だけ行ける';if(LANE_SET.has(i))return'登り道は入場試験に合格したAIだけが進める';if(isFw(i))return'ファイアウォールでふさがれている';
  if(minion&&(i===FIRE||i===CRASH))return'子分は止まれない';if(i===CRASH&&!crashEligible(p))return'いまは鯖落ちを起こせない';return''}
 function dieNo(p,d){if(U.mode==='minion')return U.avail.some(x=>x.id===d.id)?'資金不足':'使用済み';if(U.fx.small)return'使えない(ハルシネーション)';return'使えない'}
 const needTxt=d=>U.mode==='body'&&U.fx.slow?`出目${d+2}(回線混雑で−2)で候補に入る`:`ぴったり${d}で候補に入る`;
@@ -728,22 +783,25 @@ function probLine(i,pos,p,minion,ign,bp){
   if(bp&&p.money<BYPASS)return`${ks.map(k=>DICE[k].n).join('+')}の合計: 資金が足りず突破できない`;const v=hitP(ks,pos,i,p,minion,ign);return`${ks.map(k=>DICE[k].n).join('+')}の合計: ${v>0?pct(v):'届かない'}`}
  return kindsOf(p).map(({k,d})=>{let t;if(!dieOk(p,d))t=dieNo(p,d);else if(bp&&(minion?p.money-DICE[k].f:p.money)<BYPASS)t='資金不足で突破できない';else{const v=hitP([k],pos,i,p,minion,ign);t=v>0?pct(v):'届かない'}return`${DICE[k].n} ${t}`}).join('　')}
 function reachInfo(i){const m=mv(),p=m.p,minion=m.minion,pos=mvPos(),o=[];
+ if(!minion&&p.lane)return`塔の登り道(${p.lane}/${LANE.length}段目)にいるので、盤面のマスには行けません。`;
  const ign=p.prio,d=bfs(pos,ign).d[i];
  if(d===0)return'いまいる場所(移動先には入らない)。';
  const why=stopWhy(i,p,minion);if(why)return`このマスには止まれない(${why})。`;
  if(d<0)o.push('今は届かない(妨害で道がふさがれている)。');
- else{o.push(`<b>${d}マス先・${needTxt(d)}</b>${p.prio&&G.fw.length?'(優先アクセスで妨害を無料で通れる)':''}`);o.push(probLine(i,pos,p,minion,ign,false))}
+ else{o.push(`<b>${d}マス先・${needTxt(d)}</b>${p.prio&&G.fw.length?'(優先アクセスで妨害を無料で通れる)':''}`);o.push('届く確率: '+probLine(i,pos,p,minion,ign,false))}
  if(!ign&&G.fw.length){const dI=bfs(pos,true).d[i];if(dI>0&&dI!==d)o.push(`<b>資金${BYPASS}で突破した場合: ${dI}マス先・${needTxt(dI)}</b>`,probLine(i,pos,p,minion,true,true))}
  return o.join('<br>')}
 function sqInfo(i,mode){const m=mv(),p=m.p,o=[];
  const ch=G.chests[i];
- if(ROOF.has(i))o.push('<b>AGIタワーの屋上(AGIへの道)</b>。塔の壁の「挑」のマスに止まり、次の自分の番に移動の代わりにダイス2個で合計13以上を出すと着ける。移動では入れない。<b>緑の枠が挑戦マス(8か所)</b>。裏側は⟲⟳で回して確かめられる。');
- else if(CHAL.has(i))o.push('<b>AGIタワーの挑戦マス(挑)</b>。ここに止まったら、次の自分の番に移動の代わりにダイス2個で挑戦できる。合計13以上で成功、失敗の救済はなし。子分は挑戦できない。');
+ if(ROOF.has(i))o.push(`<b>AGIタワーの屋上(AGIへの道)</b>。塔の入口「挑」に止まり、次の自分の番に入場試験(ダイス2個で合計${EXAM}以上)に合格すると、登り道(1〜${LANE.length}段)へ。登り道はダイス1個で登り、出目が余っても屋上で止まれる。着いた順がAGIの着順。<b>緑の枠が入口(2か所)</b>。裏側は⟲⟳で回して確かめられる。`);
+ else if(CHAL.has(i)){const oc=occupants(i,null,false);o.push(`<b>AGIタワーの入口(挑)</b>。ここに止まったら、次の自分の番に移動の代わりに入場試験(ダイス2個で合計${EXAM}以上)。合格すると登り道の1段目へ。各入口に1体まで。先客がいても、ぴったりの出目で着けば押し出せる(押し出されたコマは近くの空きマスへ)。不合格なら居残り抽選(六面で${STAY_ROLL}以上なら残れる)。続けていられるのは自分の手番の終わり${STAY_MAX}回まで。子分は場所取りだけで受験できない。`+(oc.length?` いまいるのは${oc.map(q=>esc(pname(q.p,q.minion))+`(${(q.minion?q.p.minion.stayK:q.p.stayK)||0}回目)`).join('・')}。`:' いまは空いている。'))}
+ else if(LANE_SET.has(i)){const k=LANE.indexOf(i)+1,on=G.players.filter(q=>q.status==='run'&&q.lane===k);o.push(`<b>塔の登り道(${k}/${LANE.length}段目)</b>。入場試験に合格したAIだけが進む。ダイス1個で登り、追い越しもできる。あと${LANE.length-k+1}以上の出目で屋上(AGI)。`+(on.length?` いまいるのは${on.map(q=>esc(q.name)).join('・')}。`:''))}
  if(i===START)o.push('<b>スタート</b>。');
  if(ch){const kind=DICE[ch.item]?'ダイス':CHEST_KIND[ITEM[ch.item].k];
-  if(ch.open){const by=G.players[ch.by];o.push(`<b>${ch.memento?'形見の':''}宝箱(開封済み)</b>。中身は${DICE[ch.item]?DICE[ch.item].n+'ダイス':ITEM[ch.item].n}。開けたのは${esc(by?by.name:'')}。`)}
+  if(ch.open){const by=G.players[ch.by];o.push(`<b>${ch.memento?'形見の':''}宝箱の跡(開封済み、箱は消えた)</b>。中身は${DICE[ch.item]?DICE[ch.item].n+'ダイス':ITEM[ch.item].n}。開けたのは${esc(by?by.name:'')}。`)}
   else if(ch.memento)o.push(`<b>形見の宝箱(${esc(ch.from)}の${DICE[ch.item].n}ダイス)</b>。先着1回。子分も開けられる。`);
-  else o.push(`<b>宝箱(${kind})</b>。先着1回で、開けたらもう出ない。中身は開けるまで秘密。子分も開けられる(報酬は本体のもの)。`)}
+  else{const pool=chestPool(chestKind(ch)),cnt={};pool.forEach(it=>cnt[it]=(cnt[it]||0)+1);
+   o.push(`<b>宝箱(${kind})</b>。先着1回で、開けたらもう出ない。どの箱に何が入っているかは開けるまで秘密。子分も開けられる(報酬は本体のもの)。<br><b>中身の確率</b>(この色の残り${pool.length}個): ${Object.keys(cnt).map(it=>`${itemName(it)} ${pct(cnt[it]/pool.length)}`).join('・')}`)}}
  if(i===FIRE)o.push('<b>大炎上</b>。本体が止まると手持ちのダイスを1個選んで振る。最大の目なら面数×3のフォロワーとベンチマークを得て復活、それ以外は強制サ終。子分は止まれない。');
  if(i===CRASH)o.push(`<b>鯖落ち</b>。稼働中のAIの中で暫定総合点が最下位のAIだけ止まれる(全員同点のとき、稼働中が1体だけのときは誰も止まれない)。止まると全員のゲームが終わり、ランキングは出ない。冗長化が設置されていれば1回だけ止まり、止めたAIは大炎上と同じ判定(ボーナスなし)。子分は止まれない。<br>いま止まれるAI: ${crashNames()}。冗長化: ${G.redund?'設置中':'なし'}。`);
  if(i===5||i===63)o.push('<b>昇降口</b>。止まると床の右手前と二階の間を移動する。何度でも使える。');
@@ -771,9 +829,10 @@ function setInfo(key,html){const el=$('#info');if(html!==infoHtml){el.innerHTML=
 function hintHtml(human){const m=mv(),p=m.p;if(!human||!p)return'<span class="hint">マスをタップすると内容がわかります</span>';
  const onC=U.mode==='body'&&!m.minion&&CHAL.has(p.pos);
  if(U.phase==='choose'&&U.exp)return'<span class="hint">青いマスが、その出目で行ける場所です。◀▶か数字で出目を切り替えます。マスをタップすると、そのマスを調べます。</span>';
- if(U.phase==='choose'&&onC){const w=towerWhy(p);return w?`<b>AGIタワーの挑戦マスにいます。</b>いまは挑戦できません: ${w}。`:`<b>AGIタワーの挑戦マスにいます。</b>この番は移動の代わりに「AGIに挑戦」できます(いちばん高い組で成功率${Math.round(bestPair(p).prob*100)}%)。`}
+ if(U.phase==='choose'&&U.mode==='body'&&p.lane){const need=LANE.length-p.lane+1;return`<b>塔の登り道 ${p.lane}/${LANE.length}段目。</b>ダイスを選んで振ると、その数だけ登ります。出目${need}以上なら屋上(AGI)に着きます。`}
+ if(U.phase==='choose'&&onC){const w=towerWhy(p);return w?`<b>AGIタワーの入口にいます。</b>いまは入場試験を受けられません: ${w}。続けていられるのは手番の終わり${STAY_MAX}回まで(いま${p.stayK||0}回)。`:`<b>AGIタワーの入口にいます。</b>この番は移動の代わりに「入場試験」を受けられます(いちばん高い組で合格率${Math.round(bestPair(p).prob*100)}%)。不合格なら居残り抽選です。`}
  if(U.phase==='choose')return'<span class="hint">気になるマスをタップすると、効果と必要な出目がわかります</span>';
- if(U.phase==='rolled')return(onC?'<b>今回は移動を選択済みです。</b>AGIへの挑戦は、挑戦マスにいる次の番にできます。':'')+'<span class="hint">光るマスをタップすると説明が出ます。「ここへ移動」で確定します。</span>';
+ if(U.phase==='rolled')return(onC?'<b>今回は移動を選択済みです。</b>入場試験は、入口にいる次の番に受けられます。':'')+'<span class="hint">光るマスをタップすると説明が出ます。「ここへ移動」で確定します。</span>';
  if(U.phase==='place')return'<span class="hint">紫のマスにファイアウォールを置けます</span>';
  return'<span class="hint">マスをタップすると内容がわかります</span>'}
 // 挑戦できない理由(できるなら空文字)
@@ -792,7 +851,8 @@ function renderBoard(){const st=standings();const m=mv();
  $('#board').innerHTML=G.players.map(p=>{const s=st[p.id],stt=p.status==='run'?(p.minion?'子分あり':''):STATUS_NAME[p.status];
   return`<button data-id="${p.id}" class="${m.p===p&&!G.over?'cur':''} ${p.status!=='run'?'off':''}"><b><span class="dot" style="background:${p.col}"></span>${esc(p.name)}${p.cpu?`<small>[${TYPE_MARK[p.type]}]</small>`:''}</b><span>総合${s.trank}位 ${s.total}点 ${stt}</span><span>ベ${p.bm} フォ${p.fl} 資${p.money}</span></button>`}).join('');
  $('#board').querySelectorAll('button').forEach(b=>b.onclick=()=>standSheet());
- $('#srv').innerHTML=`${Math.min(G.round,MAX_ROUND)}/${MAX_ROUND}周<br>冗長化: ${G.redund?'設置中':'なし'}${G.fw.length?`<br>妨害中: ${G.fw.length}か所`:''}`}
+ const left=['dice','minion','ability'].map(k=>[k,chestPool(k).length]).filter(x=>x[1]).map(x=>CHEST_KIND[x[0]]+x[1]).join('・');
+ $('#srv').innerHTML=`${Math.min(G.round,MAX_ROUND)}/${MAX_ROUND}周<br>冗長化: ${G.redund?'設置中':'なし'}${G.fw.length?`<br>妨害中: ${G.fw.length}か所`:''}<br>宝箱の残り: ${left||'なし'}`}
 function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
  const human=U.pending&&!isAuto(p);
  const fxs=[];if(U.mode==='body'&&U.fx.small)fxs.push('ハルシネーション: 小さいダイスのみ');if(U.mode==='body'&&U.fx.slow)fxs.push('回線混雑: 出目−2');
@@ -803,14 +863,14 @@ function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
  // ダイス
  const list=U.mode==='minion'&&U.phase==='choose'?p.dice:p.dice;
  $('#tray').innerHTML=list.map(d=>{const D=DICE[d.k];const ok=choose&&dieOk(p,d);const on=U.par?U.two.includes(d.id):U.die===d.id;
-  const pv=choose&&U.plan>=0&&!U.par&&!stopWhy(U.plan,p,m.minion)?(dieOk(p,d)?(v=>v>0?pct(v):'届かない')(hitP([d.k],mvPos(),U.plan,p,m.minion,p.prio)):dieNo(p,d)):'';
+  const pv=choose&&U.plan>=0&&!U.par&&!(U.mode==='body'&&p.lane)&&!stopWhy(U.plan,p,m.minion)?(dieOk(p,d)?(v=>v>0?pct(v):'届かない')(hitP([d.k],mvPos(),U.plan,p,m.minion,p.prio)):dieNo(p,d)):'';
   const lab=U.mode==='minion'&&U.phase==='choose'?`<small>資金−${D.f}${U.avail.some(x=>x.id===d.id)?'':'・使用済み'}${pv?'・'+pv:''}</small>`:`<small>${pv||`${D.lo}〜${D.hi}`}</small>`;
   return`<button data-id="${d.id}" aria-pressed="${on&&U.phase==='choose'}" ${ok?'':'disabled'}>${D.n}${lab}</button>`}).join('');
  $('#tray').querySelectorAll('button').forEach(b=>b.onclick=()=>{const id=+b.dataset.id;if(U.par){U.two=U.two.includes(id)?U.two.filter(x=>x!==id):[...U.two,id].slice(-2)}else U.die=id;if(!U.exp)U.prev=null;render()});
  // 事前確認: ふだんは閉じておき、「出目から探す」で1つずつ切り替える(No.02)
  const keys=U.par?U.two.map(id=>dieById(p,id)).filter(Boolean).map(d=>d.k):(dieById(p,U.die)?[dieById(p,U.die).k]:[]);
  const pos=mvPos(),PV=$('#prev');
- if(choose){
+ if(choose&&!(U.mode==='body'&&p.lane)){
   if(!U.exp){PV.className='';PV.innerHTML='<button id="pOpen">出目から探す</button>';
    $('#pOpen').onclick=()=>{U.exp=true;U.grid=false;U.plan=-1;U.prev=null;render()}}
   else{const ready=keys.length&&(!U.par||keys.length===2);const vals=ready?Object.keys(probs(keys)).map(Number).sort((a,b)=>a-b):[];
@@ -834,7 +894,7 @@ function render(){if(!G)return;renderBoard();const m=mv(),p=m.p;if(!p)return;
   $('#aRoll').onclick=()=>answer(U.par?{t:'move',two:U.two.slice()}:{t:'move',die:U.die});
   $('#aAuto').onclick=()=>answer(AI.turn(p,{fx:U.fx,fwDone:true}));
   const bp=bestPair(p),ex=[];
-  if(CHAL.has(p.pos)){const w=towerWhy(p);ex.unshift(`<button id="xT" class="${w?'':'tower'}" ${w?'disabled':''}>${w?'AGIに挑戦できない: '+w:'AGIに挑戦(最大'+Math.round(bp.prob*100)+'%)'}</button>`)}
+  if(CHAL.has(p.pos)&&!p.lane){const w=towerWhy(p);ex.unshift(`<button id="xT" class="${w?'':'tower'}" ${w?'disabled':''}>${w?'入場試験を受けられない: '+w:'入場試験(合格率 最大'+Math.round(bp.prob*100)+'%)'}</button>`)}
   if(G.round>=END_ROUND)ex.push('<button id="xE">サ終宣言</button>');
   if(p.fw>0&&!U.fwDone)ex.push(`<button id="xF">ファイアウォール(残り${p.fw})</button>`);
   if(p.parallel>0&&p.dice.length>=2&&!U.fx.small)ex.push(`<button id="xP" aria-pressed="${U.par}">並列処理(${p.parallel})</button>`);
@@ -862,8 +922,8 @@ async function goSel(){const sq=U.sel;if(sq<0)return;
  answer(sq)}
 function towerSheet(){const p=cur(),seen=new Set(),L=[];
  for(let i=0;i<p.dice.length;i++)for(let j=i+1;j<p.dice.length;j++){const a=p.dice[i],b=p.dice[j],k=a.k+b.k;if(seen.has(k))continue;seen.add(k);const pr=pTower(a.k,b.k);if(pr>0)L.push({l:`${DICE[a.k].n}+${DICE[b.k].n}: 成功率${Math.round(pr*100)}%`,v:[a.id,b.id],pr})}
- L.sort((a,b)=>b.pr-a.pr);
- sheet('AGIタワーに挑戦','<p>選んだ2個のダイスの合計が13以上ならAGIに到達します。失敗したらこの番は終わりです(救済なし)。</p>',[...L,{l:'やめる',v:null}],0,true).then(v=>{if(v)answer({t:'tower',pair:v})})}
+ L.forEach(x=>x.l=x.l.replace('成功率','合格率'));L.sort((a,b)=>b.pr-a.pr);
+ sheet('入場試験',`<p>選んだ2個のダイスの合計が${EXAM}以上なら合格し、入口を空けて塔の登り道の1段目へ進みます。次の番からダイス1個で登り、屋上に着いたらAGI到達です。</p><p>不合格なら居残り抽選(六面で${STAY_ROLL}以上なら入口に残れる、外れたら近くの空きマスへ)。</p>`,[...L,{l:'やめる',v:null}],0,true).then(v=>{if(v)answer({t:'tower',pair:v})})}
 function endSheet(){const p=cur(),t=tier(p);
  const L=p.dice.map(d=>{const D=DICE[d.k];const pr=Math.max(0,Math.min(D.hi,t)-D.lo+1)/(D.hi-D.lo+1);return{l:`${D.n}: ${t}以下で成功(${Math.round(pr*100)}%)`,v:d.id}});
  sheet('円満サ終を宣言',`<p>ダイスを1個振って、フォロワー段階(いま<b>${t}</b>)以下が出れば円満サ終。今の成績で確定します。失敗したらこの番は終わりです。</p><p class="lbl">フォロワー段階: 15万人ごとに1上がる(最大5)</p>`,[...L,{l:'やめる',v:null}],0,true).then(v=>{if(v)answer({t:'end',die:v})})}
@@ -883,7 +943,7 @@ function sheet(title,body,btns,auto,list,layer){const two=layer===2,ov=$(two?'#o
   box.querySelectorAll(`.${list?'list':'btns'}>button`).forEach(b=>b.onclick=()=>fin(btns[+b.dataset.k].v));if(auto)tm=setTimeout(()=>fin(btns[0].v),auto);
   const f=box.querySelector('button.primary')||box.querySelector('button');f&&f.focus()})}
 function playerCard(p,st,final){const s=st[p.id],r=s.rank,pt=s.pts;
- const gl=p.status==='agi'?`AGI到達${p.end.order}番目`:p.status==='enman'?'円満サ終':p.status==='forced'?'強制サ終':p.status==='expire'?'期限満了':`稼働中(塔まで${towerDist(p.pos)})`;
+ const gl=p.status==='agi'?`AGI到達${p.end.order}番目`:p.status==='enman'?'円満サ終':p.status==='forced'?'強制サ終':p.status==='expire'?'期限満了':p.lane?`登り道${p.lane}/${LANE.length}段`:`稼働中(塔まで${towerDist(p.pos)})`;
  return`<tr><td><span class="dot" style="background:${p.col}"></span> <b>${esc(p.name)}</b><br><small>${gl}</small></td><td><b>${s.trank}位</b><br><small>${s.total}点</small></td><td>${r.goal}位<br><small>${pt.goal}点</small></td><td>${p.bm}<br><small>${r.bm}位 ${pt.bm}点</small></td><td>${p.fl}万<br><small>${r.fl}位 ${pt.fl}点</small></td><td>${p.money}<br><small>${r.money}位 ${pt.money}点</small></td></tr>`}
 function standTable(final){const st=standings();const P=[...G.players].sort((a,b)=>st[a.id].trank-st[b.id].trank||a.id-b.id);
  return`<table><tr><th>AI</th><th>総合</th><th>着順</th><th>ベンチ</th><th>フォロワー</th><th>資金</th></tr>${P.map(p=>playerCard(p,st,final)).join('')}</table><p class="lbl">各部門で1位=${G.n}点、最下位=1点。同じ値は同じ順位。総合の同点は同率のまま。着順はAGI到達順 → 円満サ終(塔に近い順) → 稼働中・期限満了(塔に近い順) → 強制サ終(遅い順)。</p>`}
@@ -917,9 +977,9 @@ function help(){sheet('遊び方',`<p>AIになって、ダイスを集め、AGI�
 <li>ダイスを1個選んで振り、出目と<b>最短距離がちょうど同じ</b>マスから行き先を選びます。振る前に気になるマスをタップすると、必要な出目と手持ちのダイスごとの確率が出ます。「出目から探す」で出目ごとの行き先も確かめられます。振ったあとは光るマスをタップすると説明が出て、「ここへ移動」で確定します。十面の0は熟考でその場にとどまります。</li>
 <li>アイコンやマスをタップすると、内容と発動条件、コマからの距離が下に出ます。</li></ul>
 <h3>ダイス</h3><ul><li>はじめは六面1個。四面と八面は全員が1回ずつもらえるイベント、十面(0〜9)と十二面は宝箱の中だけ。</li><li>持てるのは4個まで、同じ種類は2個まで。</li></ul>
-<h3>AGIタワー</h3><ul><li>塔の壁(黄色いマス)が挑戦マス。ここにいる番に、移動の代わりにダイス2個で挑戦し、合計13以上でAGIに到達。失敗の救済はなし。</li></ul>
+<h3>AGIタワー</h3><ul><li>塔の入口「挑」は2か所(南の床側と西の二階側)。各入口に1体まで。先客がいても、ぴったりの出目で着けば押し出せます(押し出されたコマは近くの空きマスへ)。</li><li>入口にいる番に、移動の代わりにダイス2個で入場試験。合計${EXAM}以上で合格し、塔の登り道(1〜${LANE.length}段)へ。不合格なら居残り抽選(六面で${STAY_ROLL}以上なら残れる)。入口に続けていられるのは手番の終わり${STAY_MAX}回まで。</li><li>登り道はダイス1個で登ります。追い越しもでき、出目が余っても屋上で止まれます。屋上に着いた順がAGIの着順です。</li><li>子分は入口を押さえられますが、入場試験は受けられません。</li></ul>
 <h3>イベント</h3><ul><li>緑+はプラス、赤−はマイナス、青い四角はダイス、⇅は昇降口、⇄はゲート、黄色は特殊(並=並列処理、学=有料の学習施設、株=株主総会)。</li><li>通常イベントは1体のAIにつき1回(子分と共有)。発動済みは薄く表示されます。</li></ul>
-<h3>宝箱</h3><ul><li>人数×2個。先着1回で、開けたらもう出ません。色で種類だけ分かります(青=ダイス、緑=子分、紫=能力)。</li><li>能力は冗長化・ファイアウォール・優先アクセス。冗長化は開けたAIが設置か破棄を選び、設置すると鯖落ちを1回止めます。</li><li>強制サ終・円満サ終したAIは、その場に一番大きいダイスの入った「形見の宝箱」を残します(AGI到達では残しません)。</li></ul>
+<h3>宝箱</h3><ul><li>人数×2個。先着1回で、開けたら盤面から消えます。色で種類が分かり(青=ダイス、緑=子分、紫=能力)、宝箱をタップするとその色の残りの中身と確率が出ます。どの箱に何が入っているかは開けるまで秘密です。</li><li>能力は冗長化・ファイアウォール・優先アクセス。冗長化は開けたAIが設置か破棄を選び、設置すると鯖落ちを1回止めます。</li><li>強制サ終・円満サ終したAIは、その場に一番大きいダイスの入った「形見の宝箱」を残します(AGI到達では残しません)。</li></ul>
 <h3>自律子分</h3><ul><li>宝箱で手に入り、次の番から動けます。本体の行動のあと、本体がその番に使わなかったダイスを1個借りて動き、面数分の資金を払います。</li><li>イベント・宝箱・ダイスを取れます(報酬は本体のもの)。大炎上と鯖落ちには止まれません。1体のAIにつき1体まで。2体目は解雇されて消えます。</li></ul>
 <h3>妨害</h3><ul><li>ファイアウォール(3回分): 自分の番に、誰もいないマスを1つふさぎ、自分の次の番まで誰も止まれず通れません(子分にも効く)。塔へ行けなくなる置き方はできません。</li><li>対抗手段: 資金${BYPASS}を払えば、その移動だけ通り抜けられます。優先アクセスを持っていれば無料でいつでも通り抜けられます。</li></ul>
 <h3>サ終と終わり方</h3><ul><li>円満サ終: ${END_ROUND}周目から、移動の代わりに宣言。ダイス1個でフォロワー段階以下を出せば成功。</li><li>大炎上: 止まるとダイス1個を振り、最大の目なら面数×3のボーナスで復活、それ以外は強制サ終(フォロワー半減)。</li><li>鯖落ち: 稼働中のAIの中で暫定総合点が最下位のAIだけ止まれます。全員のゲームが終わり、ランキングは出ません。全員同点のとき、稼働中が1体だけのときは発動できません。</li><li>サービス期限: ${MAX_ROUND}周で、残っているAIは期限満了で終わります(円満サ終とは別扱い)。</li></ul>
